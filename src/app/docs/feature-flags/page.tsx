@@ -1,166 +1,266 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Zap, ToggleLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { DocsShell } from "@/features/docs/components/docs-shell";
+import {
+  AnchorHeading,
+  Callout,
+  CodeBlock,
+} from "@/features/docs/components/docs-primitives";
+import type { TocItem } from "@/features/docs/data/docs-data";
 
 export const metadata: Metadata = {
   title: "Feature Flags",
-  description: `Complete guide to implementing feature flags with ${SITE_NAME}. Learn how to control feature visibility, rollouts, and A/B tests in real-time.`,
+  description: `Simple guide to using mode-based feature flags with ${SITE_NAME}.`,
   alternates: {
     canonical: `${SITE_URL}/docs/feature-flags`,
   },
 };
 
+const TOC: TocItem[] = [
+  { id: "overview", label: "Overview", level: 2 },
+  { id: "simple-idea", label: "The simple idea", level: 2 },
+  { id: "examples", label: "Real-world examples", level: 2 },
+  { id: "implementation", label: "How to add it", level: 2 },
+  { id: "real-time-updates", label: "Instant updates (SSE)", level: 2 },
+  { id: "common-mistakes", label: "Common mistakes", level: 2 },
+  { id: "best-practices", label: "Best practices", level: 2 },
+];
+
 export default function DocsFeatureFlagsPage() {
   return (
-    <div className="flex-1 bg-white">
-      <div className="max-w-4xl mx-auto px-6 py-12">
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-sm text-stone-500 mb-8">
-          <Link href="/docs" className="hover:text-stone-700">
-            Docs
-          </Link>
-          <span>/</span>
-          <span className="text-stone-900 font-medium">Feature Flags</span>
-        </nav>
+    <DocsShell toc={TOC}>
+      <article className="space-y-12">
+        <div className="space-y-4">
+          <nav
+            className="flex items-center gap-2 text-xs text-slate-500 dark:text-[#8e9099]"
+            aria-label="Breadcrumb"
+          >
+            <Link
+              href="/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Docs
+            </Link>
+            <span>/</span>
+            <span className="text-slate-900 dark:text-[#f5f5f6] font-medium">
+              Feature flags
+            </span>
+          </nav>
 
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-10 w-10 rounded-lg bg-indigo-100 flex items-center justify-center">
-            <ToggleLeft className="text-indigo-600" size={20} />
-          </div>
-          <h1 className="text-3xl font-bold text-stone-900">Feature Flags Guide</h1>
+          <AnchorHeading id="overview" level={1}>
+            Feature Flags Guide
+          </AnchorHeading>
+          <p className="text-base sm:text-lg leading-7 text-slate-600 dark:text-[#b4b7c2]">
+            {SITE_NAME} makes feature control simple. Instead of juggling dozens
+            of confusing on/off flags, you pick one clear mode — like{" "}
+            <code className="font-mono text-[0.9em]">live</code>,{" "}
+            <code className="font-mono text-[0.9em]">maintenance</code>, or{" "}
+            <code className="font-mono text-[0.9em]">incident</code> — and your
+            app updates right away without a redeploy.
+          </p>
         </div>
 
-        <p className="text-lg text-stone-600 mb-8">
-          Learn how to use {SITE_NAME} as a feature flag system for your applications. 
-          Control what features users see without deploying new code.
-        </p>
-
-        {/* Content */}
-        <div className="prose prose-stone max-w-none">
-          <h2 id="overview">Overview</h2>
-          <p>
-            Feature flags in {SITE_NAME} work through our mode system. While traditional 
-            feature flag services give you boolean toggles, {SITE_NAME} provides mode-based 
-            control that&apos;s perfect for common use cases like maintenance windows, staged 
-            rollouts, and emergency shutdowns.
+        <section className="space-y-4">
+          <AnchorHeading id="simple-idea" level={2}>
+            The simple idea
+          </AnchorHeading>
+          <p className="text-base leading-7 text-slate-600 dark:text-[#a3a3ab]">
+            Think of it like a traffic light for your app. When your site loads,
+            it asks {SITE_NAME}: &quot;What mode should I show right now?&quot;
+            In one quick reply, {SITE_NAME} tells your app whether to stay open,
+            show a pause message, or send visitors to a status link.
           </p>
+        </section>
 
-          <h2 id="how-it-works">How Feature Flags Work</h2>
-          <p>
-            When your app loads, it connects to {SITE_NAME} and receives the current mode 
-            for your project. Based on this mode, you can:
-          </p>
-          <ul>
-            <li>Show or hide entire features</li>
-            <li>Display maintenance pages</li>
-            <li>Redirect users to different URLs</li>
-            <li>Show custom messages</li>
-          </ul>
-
-          <h2 id="implementation">Implementation</h2>
-          <h3>Option 1: Script Tag (Easiest)</h3>
-          <p>
-            Add our script to your HTML and we&apos;ll handle everything automatically:
-          </p>
-          <pre className="bg-stone-900 text-stone-100 p-4 rounded-lg overflow-x-auto">
-            <code>{`<script 
-  src="https://switchyy.vercel.app/switchy.js?key=YOUR_KEY&project=YOUR_ID"
-></script>`}</code>
-          </pre>
-
-          <h3>Option 2: API Integration</h3>
-          <p>
-            For more control, call our decision API directly:
-          </p>
-          <pre className="bg-stone-900 text-stone-100 p-4 rounded-lg overflow-x-auto">
-            <code>{`const response = await fetch(
-  'https://switchyy.vercel.app/api/v1/decide?projectId=YOUR_ID&key=YOUR_KEY'
-);
-const { data } = await response.json();
-
-if (data.mode === 'maintenance') {
-  // Show maintenance page
-} else if (data.mode === 'custom') {
-  // Handle custom mode with data.message, data.redirect
-} else {
-  // Normal operation (live mode)
-}`}</code>
-          </pre>
-
-          <h2 id="real-time-updates">Real-Time Updates</h2>
-          <p>
-            When you change a mode in the dashboard, all connected clients receive the 
-            update instantly via Server-Sent Events. No polling required.
-          </p>
-          <div className="not-prose my-6 p-4 rounded-lg border border-blue-200 bg-blue-50">
-            <div className="flex gap-3">
-              <Zap className="text-blue-600 shrink-0" size={20} />
-              <div>
-                <p className="font-medium text-blue-900">Pro Tip</p>
-                <p className="text-sm text-blue-700 mt-1">
-                  Our script handles SSE connections automatically. If you&apos;re using the API 
-                  directly, connect to <code>/api/v1/events/[projectId]</code> for real-time updates.
+        <section className="space-y-4">
+          <AnchorHeading id="examples" level={2}>
+            Real-world examples
+          </AnchorHeading>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {[
+              {
+                title: "Planned upgrade",
+                desc: "Switch to Maintenance while you update your database, then flip straight back to Live when done.",
+              },
+              {
+                title: "Emergency kill switch",
+                desc: "Spot a bad bug? Switch to Incident or Outage in seconds so users see a friendly message instead of errors.",
+              },
+              {
+                title: "Launch day countdown",
+                desc: "Show Coming Soon or Launching Soon until everything is ready, then open the doors with one click.",
+              },
+              {
+                title: "Custom announcement",
+                desc: "Pick Custom to show any message, button text, and link (like a waitlist, promo, or new domain notice).",
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#161820] p-4 space-y-1.5"
+              >
+                <p className="text-sm font-semibold text-slate-900 dark:text-[#f5f5f6]">
+                  {item.title}
+                </p>
+                <p className="text-xs sm:text-sm leading-6 text-slate-600 dark:text-[#a3a3ab]">
+                  {item.desc}
                 </p>
               </div>
-            </div>
+            ))}
           </div>
+        </section>
 
-          <h2 id="best-practices">Best Practices</h2>
-          <ul>
+        <section className="space-y-5">
+          <AnchorHeading id="implementation" level={2}>
+            How to add it
+          </AnchorHeading>
+          <p className="text-sm text-slate-600 dark:text-[#a3a3ab]">
+            <strong>Option 1 — Easiest (one script tag):</strong> Paste this
+            inside your <code className="font-mono text-xs">&lt;head&gt;</code>.
+            Notice it uses <code className="font-mono text-xs">?project=</code>.
+          </p>
+          <CodeBlock
+            filename="index.html"
+            language="html"
+            code={`<script src="https://your-domain.com/switchy.js?project=YOUR_PROJECT_ID&key=pk_YOUR_PUBLIC_KEY"></script>`}
+          />
+          <p className="text-sm text-slate-600 dark:text-[#a3a3ab]">
+            <strong>Option 2 — Check via API (full control):</strong> Use this
+            when you want to draw your own screen or check the mode on your
+            server. Notice it uses{" "}
+            <code className="font-mono text-xs">?projectId=</code>.
+          </p>
+          <CodeBlock
+            filename="check-mode.ts"
+            language="ts"
+            code={`export async function getAppMode() {
+  try {
+    const res = await fetch(
+      "https://your-domain.com/api/v1/decide?projectId=YOUR_PROJECT_ID&key=pk_YOUR_PUBLIC_KEY"
+    );
+    if (!res.ok) return { mode: "live" };
+
+    const { data } = await res.json();
+    return data ?? { mode: "live" };
+  } catch {
+    // Always stay online if the network fails
+    return { mode: "live" };
+  }
+}
+
+const current = await getAppMode();
+
+if (current.mode === "maintenance") {
+  // Show your maintenance screen
+} else if (current.mode === "custom") {
+  // Show current.message, current.buttonText, current.redirect
+} else {
+  // Run your normal app
+}`}
+          />
+        </section>
+
+        <section className="space-y-4">
+          <AnchorHeading id="real-time-updates" level={2}>
+            Instant updates (SSE)
+          </AnchorHeading>
+          <Callout variant="info" title="Opt-in live stream (zero polling)">
+            If you want your app to react the second you click a button in the
+            dashboard, connect to{" "}
+            <code className="font-mono text-xs">
+              /api/v1/events/[projectId]?key=pk_...
+            </code>
+            . Switchy sends a small heartbeat every 25 seconds, reconnects
+            safely with <code className="font-mono text-xs">retry: 60000</code>,
+            and replays missed events using{" "}
+            <code className="font-mono text-xs">Last-Event-ID</code>.
+          </Callout>
+        </section>
+
+        <section className="space-y-4">
+          <AnchorHeading id="common-mistakes" level={2}>
+            Common mistakes to avoid
+          </AnchorHeading>
+          <ul className="space-y-2.5 text-sm sm:text-base leading-7 text-slate-600 dark:text-[#a3a3ab] list-disc pl-5">
             <li>
-              <strong>Fail open:</strong> If {SITE_NAME} is unreachable, default to showing 
-              your app normally.
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Mixing up parameter names:
+              </strong>{" "}
+              use <code className="font-mono text-xs">project</code> for{" "}
+              <code className="font-mono text-xs">/switchy.js</code>, and{" "}
+              <code className="font-mono text-xs">projectId</code> for{" "}
+              <code className="font-mono text-xs">/api/v1/decide</code>.
             </li>
             <li>
-              <strong>Cache decisions:</strong> Our API responses include cache headers. 
-              Respect them to reduce latency.
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Forgetting to click Activate:
+              </strong>{" "}
+              new projects stay in pending mode (always returning{" "}
+              <code className="font-mono text-xs">live</code>) until you activate
+              them inside the dashboard.
             </li>
             <li>
-              <strong>Test all modes:</strong> Before going live, test how your app behaves 
-              in each mode.
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Hiding overlays on localhost:
+              </strong>{" "}
+              if you test locally and see nothing, check whether dev-site
+              suppression is turned on in your Project Settings.
             </li>
           </ul>
-        </div>
+        </section>
 
-        {/* Navigation */}
-        <div className="flex items-center justify-between mt-12 pt-8 border-t border-stone-200">
+        <section className="space-y-4">
+          <AnchorHeading id="best-practices" level={2}>
+            Best practices
+          </AnchorHeading>
+          <ul className="space-y-2.5 text-sm sm:text-base leading-7 text-slate-600 dark:text-[#a3a3ab] list-disc pl-5">
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Always fail open:
+              </strong>{" "}
+              if Switchy cannot be reached, default to{" "}
+              <code className="font-mono text-xs">live</code> so users are never
+              locked out.
+            </li>
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Let caching do the work:
+              </strong>{" "}
+              <code className="font-mono text-xs">/api/v1/decide</code> already
+              caches for <code className="font-mono text-xs">s-maxage=5</code>,
+              so you do not need to spam requests.
+            </li>
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Write clear messages:
+              </strong>{" "}
+              tell visitors <em>why</em> the site is paused and roughly{" "}
+              <em>when</em> it will be back.
+            </li>
+          </ul>
+        </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-900/10 dark:border-white/10 pt-8">
           <Link
             href="/docs"
-            className="flex items-center gap-2 text-stone-600 hover:text-stone-900"
+            className="inline-flex min-h-[40px] items-center gap-2 text-sm text-slate-600 dark:text-[#a3a3ab] hover:text-slate-900 dark:hover:text-white"
           >
-            <ArrowLeft size={16} />
-            Back to Docs
+            <ArrowLeft className="h-4 w-4" />
+            All documentation
           </Link>
           <Link
             href="/docs/mode-switching"
-            className="flex items-center gap-2 text-indigo-600 hover:text-indigo-800 font-medium"
+            className="inline-flex min-h-[40px] items-center gap-2 text-sm font-medium text-slate-900 dark:text-[#b8d0e8] hover:underline underline-offset-4"
           >
-            Mode Switching
-            <ArrowRight size={16} />
+            Mode switching guide
+            <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
-
-        {/* Related Links */}
-        <div className="mt-8 p-6 rounded-xl bg-stone-50 border border-stone-200">
-          <h3 className="font-semibold text-stone-900 mb-3">Related Resources</h3>
-          <div className="flex flex-wrap gap-4">
-            <Link
-              href="/feature-flags"
-              className="text-indigo-600 hover:underline text-sm"
-            >
-              Feature Flags Overview →
-            </Link>
-            <Link
-              href="/docs/architecture"
-              className="text-indigo-600 hover:underline text-sm"
-            >
-              Architecture Deep Dive →
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+      </article>
+    </DocsShell>
   );
 }

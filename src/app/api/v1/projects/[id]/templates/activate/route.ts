@@ -3,10 +3,14 @@ import { verifySession } from "@/lib/services/auth.service";
 import { getProjectById, updateProject } from "@/lib/services/project.service";
 import { getModePolicy, nextVersion } from "@/lib/services/policy.service";
 import { adminDb, FieldValue } from "@/lib/firebase/admin";
+import { runFirestore } from "@/lib/firebase/resilience";
 import { success, error } from "@/lib/utils/response";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { getEventBus } from "@/lib/events/bus";
 import { redisDel, redisSet } from "@/lib/redis/client";
+import { checkEndpointRateLimit } from "@/lib/utils/rate-limit";
+import { logger } from "@/lib/utils/logger";
+import { recordApiError } from "@/lib/utils/telemetry";
 import { EVENT_STORE_TTL } from "@/config/constants";
 import type { ModeEvent } from "@/lib/events/bus";
 import type { LayoutTemplate } from "@/types/template";
@@ -35,12 +39,14 @@ export async function POST(
     }
 
     // Verify template exists and belongs to this project
-    const templateDoc = await adminDb
-      .collection("projects")
-      .doc(id)
-      .collection("templates")
-      .doc(templateId)
-      .get();
+    const templateDoc = await runFirestore("templates:activate:get", () =>
+      adminDb
+        .collection("projects")
+        .doc(id)
+        .collection("templates")
+        .doc(templateId)
+        .get()
+    );
 
     if (!templateDoc.exists) {
       return error("Template not found", 404);
@@ -74,7 +80,7 @@ export async function POST(
       
       // Store for SSE replay
       redisSet(`mode:event:${id}`, event, EVENT_STORE_TTL).catch((e) =>
-        console.warn(`[Template Activate] Redis SET failed:`, e)
+        logger.warn("templates.activate_redis_set_failed", { error: String(e) })
       );
     }
 
@@ -92,7 +98,8 @@ export async function POST(
       activeTemplateId: templateId 
     });
   } catch (err) {
-    console.error("[Templates Activate]", err);
+    recordApiError("/api/v1/projects/[id]/templates/activate", err);
+    logger.error("templates.activate_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to activate template", 500);
   }
 }
@@ -105,6 +112,13 @@ export async function DELETE(
   const user = await verifySession();
   if (!user) return error("Unauthorized", 401);
 
+  const rl = await checkEndpointRateLimit(user.uid, "templates:activate", 30, 60);
+  if (!rl.allowed) {
+    const res = error("Too many requests. Please slow down.", 429);
+    res.headers.set("Retry-After", String(rl.retryAfter));
+    return res;
+  }
+
   const { id } = await params;
 
   const project = await getProjectById(id);
@@ -116,10 +130,12 @@ export async function DELETE(
     const previousTemplateId = project.activeTemplateId;
 
     // Remove activeTemplateId (revert to default glass layout)
-    await adminDb.collection("projects").doc(id).update({
-      activeTemplateId: FieldValue.delete(),
-      updatedAt: Date.now(),
-    });
+    await runFirestore("templates:deactivate:update", () =>
+      adminDb.collection("projects").doc(id).update({
+        activeTemplateId: FieldValue.delete(),
+        updatedAt: Date.now(),
+      })
+    );
 
     // Invalidate decision cache
     await redisDel(`decide:${id}`);
@@ -143,7 +159,7 @@ export async function DELETE(
       
       // Store for SSE replay
       redisSet(`mode:event:${id}`, event, EVENT_STORE_TTL).catch((e) =>
-        console.warn(`[Template Deactivate] Redis SET failed:`, e)
+        logger.warn("templates.deactivate_redis_set_failed", { error: String(e) })
       );
     }
 
@@ -158,7 +174,8 @@ export async function DELETE(
 
     return success({ message: "Template deactivated, using default layout" });
   } catch (err) {
-    console.error("[Templates Deactivate]", err);
+    recordApiError("/api/v1/projects/[id]/templates/activate", err);
+    logger.error("templates.deactivate_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to deactivate template", 500);
   }
 }

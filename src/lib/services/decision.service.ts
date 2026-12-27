@@ -3,32 +3,35 @@ import { getModePolicy } from "@/lib/services/policy.service";
 import { getUserById } from "@/lib/services/user.service";
 import { redisGet, redisSet } from "@/lib/redis/client";
 import { adminDb } from "@/lib/firebase/admin";
+import { runFirestoreSafe } from "@/lib/firebase/resilience";
+import { registerFeatureLifecycle } from "@/lib/resilience";
 import { CACHE_TTL } from "@/config/constants";
 import type { DecisionResponse, VisibilityConfig } from "@/types/api";
 import type { LayoutTemplate } from "@/types/template";
+
+const decisionsLifecycle = registerFeatureLifecycle("decisions", "firestore");
 
 export async function getDecision(
   projectId: string,
   publicKey: string
 ): Promise<DecisionResponse | null> {
-  // Try cache first
-  const cacheKey = `decide:${projectId}`;
-  const cached = await redisGet<DecisionResponse>(cacheKey);
-  if (cached) return cached;
-
-  // Validate project + key
+  // Always validate project + publicKey BEFORE reading cached decision payloads
   const project = await getProjectByPublicKey(projectId, publicKey);
   if (!project) return null;
 
   // Block if manually disconnected
   if (project.enabled === false) return null;
 
+  // Try cache only after authentication succeeds
+  const cacheKey = `decide:${projectId}`;
+  const cached = await redisGet<DecisionResponse>(cacheKey);
+  if (cached) return cached;
+
   // Not yet activated — write detected:true on first ever call, then return pending response
   if (project.enabled === undefined) {
     if (!project.detected) {
       await updateProject(projectId, { detected: true });
     }
-    // Still include visibility even for pending projects
     const owner = await getUserById(project.ownerId);
     const pending: DecisionResponse = {
       mode: "live",
@@ -53,30 +56,37 @@ export async function getDecision(
   if (!policy) return null;
 
   // Resolve visibility: project > user > default
-  const needUserFallback = 
-    (project.settings?.devOverlayEnabled === undefined || project.settings.devOverlayEnabled === null) ||
-    (project.settings?.devBlocklist === undefined || project.settings.devBlocklist === null) ||
-    (project.settings?.domainAllowlist === undefined || project.settings.domainAllowlist === null);
-  
+  const needUserFallback =
+    project.settings?.devOverlayEnabled === undefined ||
+    project.settings.devOverlayEnabled === null ||
+    project.settings?.devBlocklist === undefined ||
+    project.settings.devBlocklist === null ||
+    project.settings?.domainAllowlist === undefined ||
+    project.settings.domainAllowlist === null;
+
   const owner = needUserFallback ? await getUserById(project.ownerId) : null;
 
   const visibility: VisibilityConfig = {
-    devOverlayEnabled: 
-      (project.settings?.devOverlayEnabled !== undefined && project.settings.devOverlayEnabled !== null)
+    devOverlayEnabled:
+      project.settings?.devOverlayEnabled !== undefined &&
+      project.settings.devOverlayEnabled !== null
         ? project.settings.devOverlayEnabled
         : owner?.preferences?.devOverlayEnabled,
     devBlocklist:
-      (project.settings?.devBlocklist !== undefined && project.settings.devBlocklist !== null)
+      project.settings?.devBlocklist !== undefined &&
+      project.settings.devBlocklist !== null
         ? project.settings.devBlocklist
-        : (owner?.preferences?.devBlocklist ?? []),
-    domainAllowlist: 
-      (project.settings?.domainAllowlist !== undefined && project.settings.domainAllowlist !== null)
+        : owner?.preferences?.devBlocklist ?? [],
+    domainAllowlist:
+      project.settings?.domainAllowlist !== undefined &&
+      project.settings.domainAllowlist !== null
         ? project.settings.domainAllowlist
-        : (owner?.preferences?.domainAllowlist ?? []),
+        : owner?.preferences?.domainAllowlist ?? [],
     domainBlocklist:
-      (project.settings?.domainBlocklist !== undefined && project.settings.domainBlocklist !== null)
+      project.settings?.domainBlocklist !== undefined &&
+      project.settings.domainBlocklist !== null
         ? project.settings.domainBlocklist
-        : (owner?.preferences?.domainBlocklist ?? []),
+        : owner?.preferences?.domainBlocklist ?? [],
   };
 
   const response: DecisionResponse = {
@@ -88,31 +98,33 @@ export async function getDecision(
     visibility,
   };
 
-  // If project has active custom template, fetch and include it
+  // If project has active custom template, fetch and include it (failsafe: skip template on outage)
   if (project.activeTemplateId) {
-    try {
-      const templateDoc = await adminDb
-        .collection("projects")
-        .doc(projectId)
-        .collection("templates")
-        .doc(project.activeTemplateId)
-        .get();
+    const templateRes = await runFirestoreSafe<LayoutTemplate | null>(
+      "decisions:getActiveTemplate",
+      async () => {
+        const templateDoc = await adminDb
+          .collection("projects")
+          .doc(projectId)
+          .collection("templates")
+          .doc(project.activeTemplateId!)
+          .get();
+        return templateDoc.exists ? (templateDoc.data() as LayoutTemplate) : null;
+      },
+      null
+    );
 
-      if (templateDoc.exists) {
-        const templateData = templateDoc.data() as LayoutTemplate;
-        response.template = {
-          html: templateData.html,
-          css: templateData.css,
-        };
-      }
-    } catch (err) {
-      console.error("[Decision] Failed to fetch template:", err);
-      // Continue without template - will use default layout
+    if (templateRes.value) {
+      response.template = {
+        html: templateRes.value.html,
+        css: templateRes.value.css,
+      };
+    } else if (!templateRes.ok) {
+      decisionsLifecycle.markDegraded("template_fetch_failed", templateRes.error);
     }
   }
 
-  // Cache the response
+  decisionsLifecycle.markReady("healthy");
   await redisSet(cacheKey, response, CACHE_TTL);
-
   return response;
 }

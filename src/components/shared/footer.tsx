@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SITE_NAME } from "@/config/seo";
+import { LogoMark } from "@/components/shared/logo";
 
 const footerLinks = {
   product: [
@@ -30,19 +31,8 @@ export function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-10 lg:gap-8">
           {/* Brand */}
           <div className="col-span-2 md:col-span-3 lg:col-span-1">
-            <Link href="/" aria-label="Switchyy Home" className="inline-flex items-center gap-2.5 group">
-              <svg viewBox="0 0 32 32" fill="none" className="h-8 w-8 transition-transform group-hover:scale-105">
-                <defs>
-                  <linearGradient id="footerLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#6366f1" />
-                    <stop offset="100%" stopColor="#8b5cf6" />
-                  </linearGradient>
-                </defs>
-                <rect width="32" height="32" rx="7" fill="url(#footerLogoGrad)" />
-                <rect x="7" y="12" width="18" height="8" rx="4" fill="rgba(255,255,255,0.3)" />
-                <circle cx="21" cy="16" r="3" fill="#fff" />
-                <path d="M14 7L12 13h2l-1.5 6 4-5.5h-2L16 7z" fill="#fff" opacity="0.9" />
-              </svg>
+            <Link href="/" aria-label="Switchy Home" className="inline-flex items-center gap-2.5 group">
+              <LogoMark tone="dark" className="h-8 w-8 shrink-0 transition-transform group-hover:scale-105" />
               <span className="font-semibold text-lg text-zinc-800">{SITE_NAME}</span>
             </Link>
             <p className="mt-4 text-sm text-zinc-500 leading-relaxed max-w-xs">

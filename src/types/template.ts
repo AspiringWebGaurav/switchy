@@ -1,7 +1,10 @@
+import { TEMPLATE_LIBRARY } from "@/config/template-library";
+
 export interface LayoutTemplate {
   id: string;
   name: string;
   description: string;
+  category?: string;
   type: "builtin" | "custom";
   preview: string; // Preview image or gradient
   html: string;
@@ -47,7 +50,7 @@ export const BUILTIN_TEMPLATES: Omit<LayoutTemplate, "userId">[] = [
       <div class="switchy-feature"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg><span>Protected</span></div>
     </div>
   </div>
-  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchyy</a></div>
+  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchy</a></div>
 </div>`,
     css: `@keyframes switchy-pulse{0%,100%{opacity:1}50%{opacity:0.5}}
 @keyframes switchy-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
@@ -273,7 +276,7 @@ export const BUILTIN_TEMPLATES: Omit<LayoutTemplate, "userId">[] = [
       <div class="switchy-feature"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg><span>Protected</span></div>
     </div>
   </div>
-  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchyy</a></div>
+  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchy</a></div>
 </div>`,
     css: `@keyframes switchy-shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
 .switchy-overlay {
@@ -464,7 +467,7 @@ export const BUILTIN_TEMPLATES: Omit<LayoutTemplate, "userId">[] = [
       <div class="switchy-feature"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg><span>Protected</span></div>
     </div>
   </div>
-  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchyy</a></div>
+  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchy</a></div>
 </div>`,
     css: `@keyframes switchy-pulse{0%,100%{opacity:1}50%{opacity:0.5}}
 @keyframes switchy-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
@@ -668,7 +671,7 @@ export const BUILTIN_TEMPLATES: Omit<LayoutTemplate, "userId">[] = [
       <div class="switchy-feature"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z"/></svg><span>Protected</span></div>
     </div>
   </div>
-  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchyy</a></div>
+  <div class="switchy-footer"><span class="switchy-footer-dot"></span>Protected by <a href="https://switchyy.com">Switchy</a></div>
 </div>`,
     css: `@keyframes switchy-pulse{0%,100%{opacity:1}50%{opacity:0.5}}
 @keyframes switchy-shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
@@ -856,4 +859,5 @@ export const BUILTIN_TEMPLATES: Omit<LayoutTemplate, "userId">[] = [
     createdAt: Date.now(),
     updatedAt: Date.now(),
   },
+  ...TEMPLATE_LIBRARY,
 ];

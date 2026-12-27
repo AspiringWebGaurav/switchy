@@ -1,11 +1,11 @@
 {
-  "name": "Switchyy",
-  "short_name": "Switchyy",
-  "description": "Real-time mode control for your apps",
+  "name": "Switchy",
+  "short_name": "Switchy",
+  "description": "Real-time mode control for your apps. Switch between live, maintenance, offline, and incident modes instantly.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#111216",
+  "theme_color": "#b8d0e8",
   "icons": [
     {
       "src": "/icon.svg",

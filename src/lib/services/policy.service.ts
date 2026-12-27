@@ -1,9 +1,13 @@
 import { adminDb } from "@/lib/firebase/admin";
+import { runFirestore } from "@/lib/firebase/resilience";
+import { registerFeatureLifecycle } from "@/lib/resilience";
 import { redisDel, redisSet } from "@/lib/redis/client";
 import { getEventBus } from "@/lib/events/bus";
 import type { ModeEvent, ResolvedVisibility } from "@/lib/events/bus";
 import type { ModePolicy, ModeValue, ModeConfig } from "@/types/policy";
 import { EVENT_STORE_TTL } from "@/config/constants";
+
+const policiesLifecycle = registerFeatureLifecycle("policies", "firestore");
 
 let _lastVersion = 0;
 export function nextVersion(): number {
@@ -15,13 +19,16 @@ export function nextVersion(): number {
 export async function getModePolicy(
   projectId: string
 ): Promise<ModePolicy | null> {
-  const doc = await adminDb
-    .collection("projects")
-    .doc(projectId)
-    .collection("policies")
-    .doc("mode")
-    .get();
+  const doc = await runFirestore("policies:getMode", () =>
+    adminDb
+      .collection("projects")
+      .doc(projectId)
+      .collection("policies")
+      .doc("mode")
+      .get()
+  );
 
+  policiesLifecycle.markReady("healthy");
   if (!doc.exists) return null;
   return doc.data() as ModePolicy;
 }
@@ -39,7 +46,9 @@ export async function updateModePolicy(
     .collection("policies")
     .doc("mode");
 
-  const existing = await policyRef.get();
+  const existing = await runFirestore("policies:update:getExisting", () =>
+    policyRef.get()
+  );
   const existingData = existing.data() as ModePolicy | undefined;
 
   // Determine the config to use
@@ -85,7 +94,18 @@ export async function updateModePolicy(
     updatedBy: uid,
   };
 
-  await policyRef.set(updated);
+  await runFirestore("policies:update:set", () => policyRef.set(updated));
+
+  // Denormalize currentMode onto the project document to eliminate N+1 reads in GET /api/v1/projects
+  await runFirestore("policies:update:projectMode", () =>
+    adminDb.collection("projects").doc(projectId).set(
+      { currentMode: value, updatedAt: updated.updatedAt },
+      { merge: true }
+    )
+  ).catch(() => {});
+  await redisDel(`project:${projectId}`);
+
+  policiesLifecycle.markReady("healthy");
 
   // Invalidate decision cache
   const delOk = await redisDel(`decide:${projectId}`);

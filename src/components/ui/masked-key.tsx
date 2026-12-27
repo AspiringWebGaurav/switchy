@@ -59,7 +59,13 @@ export function MaskedKey({
   if (variant === "field") {
     return (
       <div className={`flex items-center gap-2 mt-1 ${className}`}>
-        <code className={`text-sm font-mono transition-all select-all ${isRevealed ? "text-zinc-800" : "text-zinc-500 tracking-wider font-semibold"}`}>
+        <code
+          className={`text-[13px] font-mono transition-all select-all ${
+            isRevealed
+              ? "text-[color:var(--bjork-text,#27272a)]"
+              : "text-[color:var(--bjork-text-muted,#71717a)] tracking-wider font-semibold"
+          }`}
+        >
           {displayString}
         </code>
         <div className="flex items-center gap-1 shrink-0 ml-1">
@@ -68,7 +74,7 @@ export function MaskedKey({
             onClick={handleToggle}
             aria-label={isRevealed ? "Hide credential" : "Show credential"}
             title={isRevealed ? "Hide credential" : "Show credential"}
-            className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+            className="p-1 rounded-md text-[color:var(--bjork-text-soft,#a1a1aa)] hover:text-[color:var(--bjork-text,#3f3f46)] hover:bg-[var(--bjork-surface-hover,#f4f4f5)] transition-colors cursor-pointer"
           >
             {isRevealed ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
@@ -77,7 +83,7 @@ export function MaskedKey({
             onClick={handleCopy}
             aria-label="Copy key"
             title="Copy key"
-            className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+            className="p-1 rounded-md text-[color:var(--bjork-text-soft,#a1a1aa)] hover:text-[color:var(--bjork-text,#3f3f46)] hover:bg-[var(--bjork-surface-hover,#f4f4f5)] transition-colors cursor-pointer"
           >
             <AnimatePresence mode="wait" initial={false}>
               {copied ? (
@@ -86,7 +92,7 @@ export function MaskedKey({
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.8 }}
-                  className="text-emerald-600 block"
+                  className="text-[color:var(--blk-success,#059669)] block"
                 >
                   <Check size={14} />
                 </motion.span>
@@ -111,7 +117,13 @@ export function MaskedKey({
   // Default: inline
   return (
     <span className={`inline-flex items-center gap-1.5 ${className}`}>
-      <code className={`text-sm font-mono transition-all ${isRevealed ? "text-zinc-800" : "text-zinc-500 tracking-wider font-semibold"}`}>
+      <code
+        className={`text-[12px] font-mono transition-all ${
+          isRevealed
+            ? "text-[color:var(--bjork-text,#27272a)]"
+            : "text-[color:var(--bjork-text-muted,#71717a)] tracking-wider font-semibold"
+        }`}
+      >
         {displayString}
       </code>
       <button
@@ -119,16 +131,16 @@ export function MaskedKey({
         onClick={handleToggle}
         aria-label={isRevealed ? "Hide credential" : "Show credential"}
         title={isRevealed ? "Hide credential" : "Show credential"}
-        className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+        className="p-1 rounded-md text-[color:var(--bjork-text-soft,#a1a1aa)] hover:text-[color:var(--bjork-text,#3f3f46)] hover:bg-[var(--bjork-surface-hover,#f4f4f5)] transition-colors cursor-pointer"
       >
-        {isRevealed ? <EyeOff size={14} /> : <Eye size={14} />}
+        {isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
       </button>
       <button
         type="button"
         onClick={handleCopy}
         aria-label="Copy key"
         title="Copy key"
-        className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+        className="p-1 rounded-md text-[color:var(--bjork-text-soft,#a1a1aa)] hover:text-[color:var(--bjork-text,#3f3f46)] hover:bg-[var(--bjork-surface-hover,#f4f4f5)] transition-colors cursor-pointer"
       >
         <AnimatePresence mode="wait" initial={false}>
           {copied ? (
@@ -137,9 +149,9 @@ export function MaskedKey({
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
-              className="text-emerald-600 block"
+              className="text-[color:var(--blk-success,#059669)] block"
             >
-              <Check size={14} />
+              <Check size={13} />
             </motion.span>
           ) : (
             <motion.span
@@ -149,7 +161,7 @@ export function MaskedKey({
               exit={{ opacity: 0, scale: 0.8 }}
               className="block"
             >
-              <Copy size={14} />
+              <Copy size={13} />
             </motion.span>
           )}
         </AnimatePresence>

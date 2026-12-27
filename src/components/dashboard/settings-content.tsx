@@ -2,11 +2,14 @@
 
 import { useState, useEffect, useRef, KeyboardEvent, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, AlertCircle, Monitor, Settings2, Code2 } from "lucide-react";
+import { Loader2, Check, X, AlertCircle, Monitor, Settings2, Code2, ChevronDown, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ConfirmModal } from "@/components/shared/confirm-modal";
 
 interface SettingsContentProps {
   type: "user" | "project";
   projectId?: string;
+  projectName?: string;
   initialSettings?: {
     devOverlayEnabled?: boolean | null;
     devBlocklist?: string[] | null;
@@ -105,7 +108,8 @@ function SettingsCard({
   badge,
   icon,
   iconBg,
-  accentType = "default"
+  accentType = "default",
+  defaultOpen = false,
 }: {
   title: string;
   description: React.ReactNode;
@@ -114,7 +118,9 @@ function SettingsCard({
   icon?: React.ReactNode;
   iconBg?: string;
   accentType?: "violet" | "amber" | "emerald" | "rose" | "indigo" | "default";
+  defaultOpen?: boolean;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
   const accentClasses = {
     violet: "via-violet-500",
     amber: "via-amber-500",
@@ -125,12 +131,51 @@ function SettingsCard({
   };
 
   return (
-    <div className="relative overflow-hidden border border-zinc-200/80 rounded-2xl bg-white/75 backdrop-blur-sm shadow-sm ring-1 ring-zinc-900/5 mb-8 transition-all hover:shadow-md group">
-      <div className={`absolute left-0 top-0 w-[5px] h-full bg-gradient-to-b from-transparent ${accentClasses[accentType]} to-transparent opacity-60 group-hover:opacity-100 transition-opacity duration-300`} />
-      <div className="p-6 md:p-8 lg:p-10 flex flex-col md:flex-row gap-8 md:gap-14 pl-8 md:pl-10">
-        <SectionHeader title={title} description={description} badge={badge} icon={icon} iconBg={iconBg} />
-        <div className="md:w-2/3 flex flex-col gap-5">{children}</div>
-      </div>
+    <div className="relative overflow-hidden border border-zinc-200/80 rounded-[16px] bg-white/75 backdrop-blur-sm shadow-sm ring-1 ring-zinc-900/5 mb-3 transition-all hover:shadow-md group">
+      <div className={`absolute left-0 top-0 w-[4px] h-full bg-gradient-to-b from-transparent ${accentClasses[accentType]} to-transparent opacity-60 group-hover:opacity-100 transition-opacity duration-300`} />
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 pl-6 text-left transition-colors hover:bg-[var(--bjork-surface-hover,#f4f4f5)]/60"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {icon && (
+            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] shadow-sm ring-1 ring-inset ring-black/5 ${iconBg || "bg-indigo-50 text-indigo-500"}`}>
+              {icon}
+            </div>
+          )}
+          <h3 className="truncate text-[14px] font-semibold tracking-tight text-zinc-900">{title}</h3>
+          {badge}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden text-[11.5px] font-medium text-zinc-400 sm:inline">
+            {open ? "Collapse" : "Expand"}
+          </span>
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className={`text-zinc-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          />
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+            className="overflow-hidden border-t border-zinc-100"
+          >
+            <div className="flex flex-col gap-5 p-5 pl-6 md:flex-row md:gap-10">
+              <SectionHeader title={title} description={description} />
+              <div className="flex flex-col gap-4 md:w-2/3">{children}</div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -290,6 +335,8 @@ function DomainInput({
             }}
             placeholder={placeholder}
             disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "domain-input-error" : undefined}
             className={`w-full px-3.5 py-2.5 text-sm border border-zinc-200 rounded-lg bg-white shadow-sm hover:border-zinc-300 focus:outline-none focus:ring-2 transition-all placeholder:text-zinc-400 disabled:bg-zinc-50 ${focusRings[accentColor]}`}
           />
           <AnimatePresence>
@@ -309,7 +356,14 @@ function DomainInput({
         </div>
         <AnimatePresence>
           {error && (
-            <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-xs text-red-500 mt-2 font-medium">
+            <motion.p
+              id="domain-input-error"
+              role="alert"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="text-xs text-red-500 mt-2 font-medium"
+            >
               {error}
             </motion.p>
           )}
@@ -331,7 +385,11 @@ function DomainInput({
 // MAIN COMPONENT
 // ============================================================================
 
-export function SettingsContent({ type, projectId, initialSettings, onSave }: SettingsContentProps) {
+export function SettingsContent({ type, projectId, projectName, initialSettings, onSave }: SettingsContentProps) {
+  const router = useRouter();
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // If the caller already has settings data (e.g. dashboard page), start ready immediately.
   // User type always needs a fetch; project type only needs one if initialSettings wasn't passed.
   const hasInitialData = type === "project" && initialSettings !== undefined;
@@ -364,20 +422,25 @@ export function SettingsContent({ type, projectId, initialSettings, onSave }: Se
   // Track pristine state purely for dirty checking
   const [pristineState, setPristineState] = useState<SettingsState>(state);
 
+  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const tabIdRef = useRef<string>("");
+
+  useEffect(() => {
+    tabIdRef.current = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  }, []);
+
   // Deep compare arrays for dirty check
   useEffect(() => {
-    const isDirty = 
+    const isDirty =
       state.isCustom !== pristineState.isCustom ||
       state.devOverlayEnabled !== pristineState.devOverlayEnabled ||
-      state.domainAllowlist.join(',') !== pristineState.domainAllowlist.join(',') ||
-      state.domainBlocklist.join(',') !== pristineState.domainBlocklist.join(',') ||
-      state.devBlocklist.join(',') !== pristineState.devBlocklist.join(',');
-    
-    setHasChanges(isDirty);
-  }, [state, pristineState]);
+      state.domainAllowlist.join(",") !== pristineState.domainAllowlist.join(",") ||
+      state.domainBlocklist.join(",") !== pristineState.domainBlocklist.join(",") ||
+      state.devBlocklist.join(",") !== pristineState.devBlocklist.join(",");
 
-  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
-  const tabIdRef = useRef<string>(`tab-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+    const t = setTimeout(() => setHasChanges(isDirty), 0);
+    return () => clearTimeout(t);
+  }, [state, pristineState]);
 
   useEffect(() => {
     let mounted = true;
@@ -574,6 +637,27 @@ export function SettingsContent({ type, projectId, initialSettings, onSave }: Se
     setState(s => ({ ...s, [key]: val }));
   };
 
+  const handleDeleteProject = async () => {
+    if (!projectId) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/v1/projects/${projectId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setDeleteError(body?.error?.message || body?.message || "Failed to delete project. Please try again.");
+        return;
+      }
+      setDeleteModalOpen(false);
+      router.push("/dashboard");
+      onSave?.();
+    } catch {
+      setDeleteError("Connection error while deleting project.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -605,16 +689,15 @@ export function SettingsContent({ type, projectId, initialSettings, onSave }: Se
 
       {/* Top Level Master Control (Projects Only) */}
       {type === "project" && (
-        <div className="mb-8 p-6 md:p-8 rounded-2xl border border-indigo-200/60 bg-gradient-to-r from-indigo-50/80 to-purple-50/40 shadow-sm flex items-center justify-between ring-1 ring-inset ring-indigo-100/50">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 shadow-sm ring-1 ring-inset ring-black/5">
-              <Settings2 className="w-6 h-6" />
+        <div className="mb-3 px-5 py-3.5 rounded-[16px] border border-indigo-200/60 bg-gradient-to-r from-indigo-50/80 to-purple-50/40 shadow-sm flex items-center justify-between gap-4 ring-1 ring-inset ring-indigo-100/50">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-indigo-100 text-indigo-600 shadow-sm ring-1 ring-inset ring-black/5">
+              <Settings2 className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-base font-bold tracking-tight text-zinc-900">Custom Settings</h3>
-              <p className="text-sm font-medium text-zinc-600 mt-1">
-                Turn this ON to use your own settings for this project.<br/>
-                Turn this OFF to use default (global) settings.
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">Custom Settings</h3>
+              <p className="truncate text-xs text-zinc-600">
+                ON to override global defaults for this project, OFF to inherit.
               </p>
             </div>
           </div>
@@ -689,7 +772,72 @@ export function SettingsContent({ type, projectId, initialSettings, onSave }: Se
         />
       </SettingsCard>
 
-      {/* Allowlist and Blocklist UI elements hidden as requested */}
+      {/* Danger Zone — Collapsible Delete Project (GitHub/Vercel-style repeat confirmation) */}
+      {type === "project" && projectId && (
+        <SettingsCard
+          title="Delete Project"
+          description={
+            <>
+              Permanently delete <strong>{projectName || "this project"}</strong> and revoke all API keys immediately.
+              <br />
+              Any websites using these keys will lose connection. This action cannot be undone.
+            </>
+          }
+          badge={
+            <span className="rounded-full bg-[var(--blk-error-soft,#fef2f2)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[color:var(--blk-error,#dc2626)]">
+              Danger Zone
+            </span>
+          }
+          icon={<Trash2 className="h-4 w-4" />}
+          iconBg="bg-[var(--blk-error-soft,#fef2f2)] text-[color:var(--blk-error,#dc2626)]"
+          accentType="rose"
+        >
+          <div className="flex flex-col gap-3 rounded-[12px] border border-[color:var(--blk-error-soft,#fecaca)] bg-[var(--blk-error-soft,#fef2f2)]/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-semibold text-[color:var(--bjork-text,#18181b)]">
+                Delete {projectName || "project"}
+              </p>
+              <p className="mt-0.5 text-[12px] text-[color:var(--bjork-text-muted,#71717a)]">
+                You will be asked to type the project name to confirm.
+              </p>
+              {deleteError && (
+                <p role="alert" className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-[color:var(--blk-error,#dc2626)]">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  {deleteError}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setDeleteModalOpen(true);
+              }}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-[#dc2626] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#b91c1c]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Project
+            </button>
+          </div>
+        </SettingsCard>
+      )}
+
+      <ConfirmModal
+        open={deleteModalOpen}
+        title="Delete Project"
+        message={`This permanently deletes "${projectName || projectId}" and all associated settings.`}
+        warning="All API keys for this project will stop working immediately. Any sites using these keys will lose connection."
+        confirmLabel="Delete Project"
+        cancelLabel="Cancel"
+        variant="danger"
+        loading={deleting}
+        requireConfirmText={projectName || projectId}
+        onConfirm={handleDeleteProject}
+        onCancel={() => {
+          setDeleteError(null);
+          setDeleteModalOpen(false);
+        }}
+      />
 
       {/* Floating Centered Action Pill */}
       <AnimatePresence>

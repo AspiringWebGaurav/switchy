@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// Switchy Design Studio — Firestore Security Rules
+// All database reads and writes are performed strictly server-side
+// via Next.js Route Handlers using the Firebase Admin SDK (which bypasses rules).
+// Direct client-side Firestore access is completely denied by default.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

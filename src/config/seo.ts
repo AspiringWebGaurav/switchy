@@ -1,9 +1,15 @@
-export const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://switchyy.eu.cc";
-export const SITE_NAME = "Switchyy";
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_APP_URL || "https://switchyy.eu.cc"
+).replace(/\/+$/, "");
+export const SITE_NAME = "Switchy";
 export const SITE_DESCRIPTION =
-  "Real-time feature flags and mode control for your apps. Switch between live, maintenance, and custom modes instantly — no redeployments needed.";
+  "Real-time feature flags and mode control for your apps. Switch between live, maintenance, offline, and incident modes instantly — no redeployments needed.";
+export const GOOGLE_SITE_VERIFICATION =
+  process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() || "";
 
 export const KEYWORDS = [
+  "Switchy",
+  "switchyy.eu.cc",
   "feature flags",
   "feature flag service",
   "maintenance mode",
@@ -32,6 +38,14 @@ export const JSON_LD_WEBSITE = {
   },
 };
 
+export const JSON_LD_ORGANIZATION = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: SITE_NAME,
+  url: SITE_URL,
+  logo: `${SITE_URL}/favicon-512.png`,
+};
+
 export const JSON_LD_SOFTWARE = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -44,10 +58,5 @@ export const JSON_LD_SOFTWARE = {
     "@type": "Offer",
     price: "0",
     priceCurrency: "USD",
-  },
-  aggregateRating: {
-    "@type": "AggregateRating",
-    ratingValue: "5",
-    ratingCount: "1",
   },
 };

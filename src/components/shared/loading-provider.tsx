@@ -1,109 +1,304 @@
 "use client";
 
-import {
-  createContext,
-  useContext,
-  useState,
-  useCallback,
-  useEffect,
-  useRef,
-  ReactNode,
-} from "react";
-import { usePathname } from "next/navigation";
-import { AnimatePresence } from "framer-motion";
-import { FullPageLoader } from "./logo-loader";
+import * as React from "react";
+import { Suspense } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { LogoLoader } from "./logo-loader";
+
+const INITIAL_MIN_MS = 650;
+const NAV_MIN_MS = 220;
+const FADE_OUT_MS = 260;
+const SAFETY_TIMEOUT_MS = 6000;
+const LOCK_SAFETY_TIMEOUT_MS = 15000;
 
 interface LoadingContextType {
   isLoading: boolean;
+  isLocked: boolean;
   loadingText: string;
   showLoading: (text?: string) => void;
+  lockLoading: (text?: string) => void;
+  unlockLoading: () => void;
   hideLoading: () => void;
 }
 
-const LoadingContext = createContext<LoadingContextType | null>(null);
+const LoadingContext = React.createContext<LoadingContextType | null>(null);
 
-export function LoadingProvider({ children }: { children: ReactNode }) {
-  const [isLoading, setIsLoading] = useState(false);
-  const [loadingText, setLoadingText] = useState("Loading...");
+/**
+ * Watches client-side route transitions via pathname + searchParams.
+ * Fires strictly when the URL actually changes so parent state toggles
+ * can never prematurely dismiss the loader.
+ */
+function NavigationObserver({
+  onRouteChanged,
+}: {
+  onRouteChanged: (routeKey: string) => void;
+}) {
   const pathname = usePathname();
-  const safetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchParams = useSearchParams();
+  const searchKey = searchParams?.toString() ?? "";
+  const routeKey = `${pathname}?${searchKey}`;
+  const prevRouteRef = React.useRef<string>(routeKey);
+  const callbackRef = React.useRef(onRouteChanged);
 
-  const showLoading = useCallback((text = "Loading...") => {
-    setLoadingText(text);
-    setIsLoading(true);
-    if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
-    // Safety auto-dismiss to prevent stuck overlays if network hangs
-    safetyTimeoutRef.current = setTimeout(() => {
-      setIsLoading(false);
-    }, 4500);
+  React.useEffect(() => {
+    callbackRef.current = onRouteChanged;
+  }, [onRouteChanged]);
+
+  React.useEffect(() => {
+    if (prevRouteRef.current === routeKey) return;
+    prevRouteRef.current = routeKey;
+    callbackRef.current(routeKey);
+  }, [routeKey]);
+
+  return null;
+}
+
+/**
+ * Global Switchy loader overlay (matches xurl's GlobalLoader pattern).
+ * - Renders immediately in SSR HTML so hard refreshes show the centered bloom.
+ * - Intercepts internal same-tab link clicks so route transitions animate smoothly once.
+ * - Uses GPU-only opacity + transform transitions and honors prefers-reduced-motion.
+ */
+export function LoadingProvider({ children }: { children: React.ReactNode }) {
+  const [visible, setVisible] = React.useState(true);
+  const [fading, setFading] = React.useState(false);
+  const [locked, setLocked] = React.useState(false);
+  const [loadingText, setLoadingText] = React.useState("Loading Switchy");
+
+  const visibleRef = React.useRef(true);
+  const lockedRef = React.useRef(false);
+  const shownAtRef = React.useRef<number>(0);
+  const originRouteRef = React.useRef<string | null>(null);
+  const fadeTimerRef = React.useRef<number | null>(null);
+  const hideTimerRef = React.useRef<number | null>(null);
+  const safetyTimerRef = React.useRef<number | null>(null);
+
+  const clearTimers = React.useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
   }, []);
 
-  const hideLoading = useCallback(() => {
-    if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
-    setIsLoading(false);
-  }, []);
+  const beginFadeOut = React.useCallback(
+    (minDurationMs: number) => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
 
-  // When pathname changes (route transition completed), smoothly dismiss loader
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [pathname]);
+      const elapsed = Date.now() - shownAtRef.current;
+      const waitMs = Math.max(0, minDurationMs - elapsed);
 
-  // Intercept internal link clicks for instant visual feedback on navigation
-  useEffect(() => {
-    const handleLinkClick = (e: MouseEvent) => {
-      const target = (e.target as HTMLElement).closest("a");
-      if (!target) return;
+      fadeTimerRef.current = window.setTimeout(() => {
+        fadeTimerRef.current = null;
+        setFading(true);
+        hideTimerRef.current = window.setTimeout(() => {
+          hideTimerRef.current = null;
+          visibleRef.current = false;
+          originRouteRef.current = null;
+          setVisible(false);
+          setFading(false);
+          clearTimers();
+        }, FADE_OUT_MS);
+      }, waitMs);
+    },
+    [clearTimers]
+  );
 
-      const href = target.getAttribute("href");
-      const isBlank = target.getAttribute("target") === "_blank";
-      const isDownload = target.hasAttribute("download");
+  const triggerLoader = React.useCallback(
+    (
+      text = "Loading Switchy",
+      originRoute: string | null = null,
+      lock = false
+    ) => {
+      clearTimers();
+      setLoadingText(text);
+      shownAtRef.current = Date.now();
+      originRouteRef.current = originRoute;
+      lockedRef.current = lock;
+      setLocked(lock);
+      visibleRef.current = true;
+      setFading(false);
+      setVisible(true);
 
-      if (!href || isBlank || isDownload) return;
+      safetyTimerRef.current = window.setTimeout(
+        () => {
+          lockedRef.current = false;
+          setLocked(false);
+          beginFadeOut(0);
+        },
+        lock ? LOCK_SAFETY_TIMEOUT_MS : SAFETY_TIMEOUT_MS
+      );
+    },
+    [beginFadeOut, clearTimers]
+  );
+
+  const showLoading = React.useCallback(
+    (text = "Loading Switchy") => {
+      triggerLoader(text, null, false);
+    },
+    [triggerLoader]
+  );
+
+  const lockLoading = React.useCallback(
+    (text = "Opening dashboard...") => {
+      triggerLoader(text, null, true);
+    },
+    [triggerLoader]
+  );
+
+  const unlockLoading = React.useCallback(() => {
+    if (!lockedRef.current) return;
+    lockedRef.current = false;
+    setLocked(false);
+    beginFadeOut(NAV_MIN_MS);
+  }, [beginFadeOut]);
+
+  const hideLoading = React.useCallback(() => {
+    lockedRef.current = false;
+    setLocked(false);
+    beginFadeOut(0);
+  }, [beginFadeOut]);
+
+  // Dismiss initial hard-refresh loader cleanly once document is ready.
+  React.useEffect(() => {
+    shownAtRef.current = Date.now();
+    const dismiss = () => beginFadeOut(INITIAL_MIN_MS);
+
+    if (document.readyState === "complete") {
+      dismiss();
+    } else {
+      window.addEventListener("load", dismiss, { once: true });
+      safetyTimerRef.current = window.setTimeout(dismiss, 2200);
+    }
+
+    return () => {
+      window.removeEventListener("load", dismiss);
+      clearTimers();
+    };
+  }, [beginFadeOut, clearTimers]);
+
+  // Intercept internal same-tab link clicks for smooth single-overlay navigation.
+  React.useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.("a");
+      if (!anchor) return;
+      if (anchor.hasAttribute("download")) return;
+
+      const targetAttr = anchor.getAttribute("target");
+      if (targetAttr && targetAttr !== "_self") return;
+
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref) return;
       if (
-        href.startsWith("#") ||
-        href.startsWith("mailto:") ||
-        href.startsWith("tel:") ||
-        href.startsWith("javascript:")
+        rawHref.startsWith("#") ||
+        rawHref.startsWith("mailto:") ||
+        rawHref.startsWith("tel:") ||
+        rawHref.startsWith("javascript:")
       ) {
         return;
       }
 
-      // Only handle internal navigation
-      if (href.startsWith("/") || href.startsWith(window.location.origin)) {
-        try {
-          const targetUrl = new URL(href, window.location.origin);
-          const currentUrl = new URL(window.location.href);
-
-          if (targetUrl.pathname !== currentUrl.pathname) {
-            showLoading("Loading...");
-          }
-        } catch {
-          // Ignore URL parse error
-        }
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
       }
+
+      if (nextUrl.origin !== window.location.origin) return;
+
+      const currentUrl = new URL(window.location.href);
+      if (
+        nextUrl.pathname === currentUrl.pathname &&
+        nextUrl.search === currentUrl.search
+      ) {
+        return;
+      }
+
+      const currentKey = `${currentUrl.pathname}?${currentUrl.searchParams.toString()}`;
+      triggerLoader("Loading Switchy", currentKey);
     };
 
-    document.addEventListener("click", handleLinkClick, { capture: true });
-    return () => {
-      document.removeEventListener("click", handleLinkClick, { capture: true });
-    };
-  }, [showLoading]);
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [triggerLoader]);
+
+  const handleRouteChanged = React.useCallback(
+    (nextRouteKey: string) => {
+      if (!visibleRef.current) return;
+      if (lockedRef.current) return;
+      if (originRouteRef.current && nextRouteKey === originRouteRef.current) return;
+      beginFadeOut(NAV_MIN_MS);
+    },
+    [beginFadeOut]
+  );
 
   return (
-    <LoadingContext.Provider value={{ isLoading, loadingText, showLoading, hideLoading }}>
+    <LoadingContext.Provider
+      value={{
+        isLoading: visible,
+        isLocked: locked,
+        loadingText,
+        showLoading,
+        lockLoading,
+        unlockLoading,
+        hideLoading,
+      }}
+    >
       {children}
-      <AnimatePresence mode="wait">
-        {isLoading && <FullPageLoader text={loadingText} />}
-      </AnimatePresence>
+      <Suspense fallback={null}>
+        <NavigationObserver onRouteChanged={handleRouteChanged} />
+      </Suspense>
+      {visible ? (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label={loadingText}
+          style={{ transitionDuration: `${FADE_OUT_MS}ms` }}
+          className={`switchy-loader-screen z-[9999] select-none transition-opacity ease-out motion-reduce:transition-none ${
+            fading ? "opacity-0 pointer-events-none" : "opacity-100"
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute h-80 w-80 rounded-full switchy-loader-halo"
+          />
+          <div
+            style={{ transitionDuration: `${FADE_OUT_MS}ms` }}
+            className={`relative transition-transform ease-out motion-reduce:transition-none ${
+              fading ? "scale-105" : "scale-100"
+            }`}
+          >
+            <LogoLoader size="xl" decorative />
+          </div>
+          <span className="sr-only">{loadingText}</span>
+        </div>
+      ) : null}
     </LoadingContext.Provider>
   );
 }
 
 export function useLoading() {
-  const context = useContext(LoadingContext);
+  const context = React.useContext(LoadingContext);
   if (!context) {
     throw new Error("useLoading must be used within a LoadingProvider");
   }

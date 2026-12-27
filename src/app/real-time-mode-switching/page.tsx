@@ -2,11 +2,12 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Radio, Zap, Globe, RefreshCw, Server, Rocket } from "lucide-react";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { StudioShell } from "@/components/shared/studio-shell";
 
 export const metadata: Metadata = {
   title: "Real-Time Mode Switching",
   description:
-    "Switch your app between modes instantly with Switchyy's real-time SSE technology. No page refresh needed — changes propagate to all users in milliseconds.",
+    "Switch your app between modes instantly with Switchy's real-time SSE technology. No page refresh needed — changes propagate to all users in milliseconds.",
   keywords: [
     "real-time mode switching",
     "instant mode control",
@@ -28,7 +29,8 @@ export const metadata: Metadata = {
 
 export default function RealTimeModeSwitchingPage() {
   return (
-    <main className="flex-1">
+    <StudioShell>
+      <div className="bg-white text-stone-900">
       {/* Hero */}
       <section className="relative bg-gradient-to-b from-violet-50/50 to-white py-20 px-6">
         <div className="max-w-4xl mx-auto text-center">
@@ -83,7 +85,7 @@ export default function RealTimeModeSwitchingPage() {
               {
                 step: "1",
                 title: "User Visits Your App",
-                desc: "Our script establishes an SSE connection to Switchyy servers.",
+                desc: "Our script establishes an SSE connection to Switchy servers.",
               },
               {
                 step: "2",
@@ -93,7 +95,7 @@ export default function RealTimeModeSwitchingPage() {
               {
                 step: "3",
                 title: "Instant Broadcast",
-                desc: "Switchyy pushes the update to all connected clients in milliseconds.",
+                desc: "Switchy pushes the update to all connected clients in milliseconds.",
               },
               {
                 step: "4",
@@ -236,6 +238,7 @@ export default function RealTimeModeSwitchingPage() {
           </div>
         </div>
       </section>
-    </main>
+      </div>
+    </StudioShell>
   );
 }

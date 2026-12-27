@@ -1,46 +1,76 @@
 import { NextRequest } from "next/server";
 import { verifySession } from "@/lib/services/auth.service";
 import { adminDb } from "@/lib/firebase/admin";
+import { runFirestore } from "@/lib/firebase/resilience";
+import { registerFeatureLifecycle } from "@/lib/resilience";
 import { getProjectById } from "@/lib/services/project.service";
 import { success, error } from "@/lib/utils/response";
+import { createTemplateSchema, updateTemplateSchema } from "@/lib/validators/template";
+import { checkEndpointRateLimit } from "@/lib/utils/rate-limit";
+import { logger } from "@/lib/utils/logger";
+import { recordApiError, recordApiLatency } from "@/lib/utils/telemetry";
 import type { LayoutTemplate } from "@/types/template";
 import { logAuditEvent } from "@/lib/services/audit.service";
+
+const templatesLifecycle = registerFeatureLifecycle("templates", "firestore");
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await verifySession();
-  if (!user) return error("Unauthorized", 401);
+  try {
+    const user = await verifySession();
+    if (!user) return error("Unauthorized", 401);
 
-  const { id } = await params;
+    const { id } = await params;
 
-  const project = await getProjectById(id);
-  if (!project || project.ownerId !== user.uid) {
-    return error("Project not found", 404);
+    const project = await getProjectById(id);
+    if (!project || project.ownerId !== user.uid) {
+      return error("Project not found", 404);
+    }
+
+    const rawLimit = req.nextUrl.searchParams.get("limit");
+    const limit = Math.min(100, Math.max(1, parseInt(rawLimit || "50", 10) || 50));
+
+    const templatesSnap = await runFirestore("templates:list", () =>
+      adminDb
+        .collection("projects")
+        .doc(id)
+        .collection("templates")
+        .orderBy("createdAt", "desc")
+        .limit(limit)
+        .get()
+    );
+
+    const templates: LayoutTemplate[] = templatesSnap.docs.map((doc) => ({
+      id: doc.id,
+      ...(doc.data() as Omit<LayoutTemplate, "id">),
+    }));
+
+    templatesLifecycle.markReady("healthy");
+    return success({ templates });
+  } catch (err) {
+    templatesLifecycle.markDegraded("list_failed", err);
+    recordApiError("/api/v1/projects/[id]/templates", err);
+    logger.error("templates.list_failed", { error: err instanceof Error ? err.message : String(err) });
+    return error("Failed to load templates", 500);
   }
-
-  const templatesSnap = await adminDb
-    .collection("projects")
-    .doc(id)
-    .collection("templates")
-    .orderBy("createdAt", "desc")
-    .get();
-
-  const templates: LayoutTemplate[] = templatesSnap.docs.map((doc) => ({
-    id: doc.id,
-    ...(doc.data() as Omit<LayoutTemplate, "id">),
-  }));
-
-  return success({ templates });
 }
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const startedAt = performance.now();
   const user = await verifySession();
   if (!user) return error("Unauthorized", 401);
+
+  const rl = await checkEndpointRateLimit(user.uid, "templates:write", 30, 60);
+  if (!rl.allowed) {
+    const res = error("Too many template updates. Please slow down.", 429);
+    res.headers.set("Retry-After", String(rl.retryAfter));
+    return res;
+  }
 
   const { id } = await params;
 
@@ -50,12 +80,18 @@ export async function POST(
   }
 
   try {
-    const body = await req.json();
-    const { name, description, html, css, preview } = body;
-
-    if (!name || !html || !css) {
-      return error("Missing required fields", 400);
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return error("Invalid JSON payload", 400);
     }
+
+    const parsed = createTemplateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return error(parsed.error.issues[0]?.message || "Missing required fields", 400);
+    }
+    const { name, description, html, css, preview } = parsed.data;
 
     const now = Date.now();
     const templateData: Omit<LayoutTemplate, "id"> = {
@@ -85,9 +121,12 @@ export async function POST(
       metadata: { templateId: docRef.id, templateName: name },
     });
 
+    recordApiLatency("/api/v1/projects/[id]/templates", performance.now() - startedAt, 201);
     return success({ template: { id: docRef.id, ...templateData } }, 201);
   } catch (err) {
-    console.error("[Templates POST]", err);
+    recordApiError("/api/v1/projects/[id]/templates", err);
+    recordApiLatency("/api/v1/projects/[id]/templates", performance.now() - startedAt, 500);
+    logger.error("templates.create_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to create template", 500);
   }
 }
@@ -99,6 +138,13 @@ export async function PUT(
   const user = await verifySession();
   if (!user) return error("Unauthorized", 401);
 
+  const rl = await checkEndpointRateLimit(user.uid, "templates:write", 30, 60);
+  if (!rl.allowed) {
+    const res = error("Too many template updates. Please slow down.", 429);
+    res.headers.set("Retry-After", String(rl.retryAfter));
+    return res;
+  }
+
   const { id } = await params;
 
   const project = await getProjectById(id);
@@ -107,12 +153,18 @@ export async function PUT(
   }
 
   try {
-    const body = await req.json();
-    const { id: templateId, name, description, html, css, preview } = body;
-
-    if (!templateId || !name || !html || !css) {
-      return error("Missing required fields", 400);
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return error("Invalid JSON payload", 400);
     }
+
+    const parsed = updateTemplateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return error(parsed.error.issues[0]?.message || "Missing required fields", 400);
+    }
+    const { id: templateId, name, description, html, css, preview } = parsed.data;
 
     const templateRef = adminDb
       .collection("projects")
@@ -147,7 +199,7 @@ export async function PUT(
 
     return success({ template: { id: templateId, ...templateDoc.data(), ...updateData } });
   } catch (err) {
-    console.error("[Templates PUT]", err);
+    logger.error("templates.update_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to update template", 500);
   }
 }

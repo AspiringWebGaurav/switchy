@@ -1,8 +1,12 @@
 import { adminDb } from "@/lib/firebase/admin";
+import { runFirestore, runFirestoreSafe } from "@/lib/firebase/resilience";
+import { registerFeatureLifecycle } from "@/lib/resilience";
 import { getProjectsByOwner } from "@/lib/services/project.service";
 import { getEventBus } from "@/lib/events/bus";
 import { nextVersion } from "@/lib/services/policy.service";
 import type { AuditEvent } from "@/lib/events/bus";
+
+const auditLifecycle = registerFeatureLifecycle("audit", "firestore");
 
 export type { AuditAction } from "@/types/audit";
 import type { AuditAction } from "@/types/audit";
@@ -119,7 +123,17 @@ export async function logAuditEvent(input: AuditLogInput): Promise<void> {
   };
   if (ip) logData.ip = ip;
   
-  logRef.set(logData).catch(err => console.error("[Audit] Firestore write failed:", err));
+  runFirestoreSafe(
+    "audit:write",
+    async () => {
+      await logRef.set(logData);
+      return true;
+    },
+    false
+  ).then((res) => {
+    if (res.ok) auditLifecycle.markReady("healthy");
+    else auditLifecycle.markDegraded("write_failed", res.error);
+  });
 }
 
 export async function getAuditLogs(
@@ -139,7 +153,8 @@ export async function getAuditLogs(
     query = query.where("timestamp", "<", before);
   }
 
-  const snapshot = await query.get();
+  const snapshot = await runFirestore("audit:getLogs", () => query.get());
+  auditLifecycle.markReady("healthy");
   const logs = snapshot.docs.map((doc) => doc.data() as AuditLog);
 
   const hasMore = logs.length > limit;

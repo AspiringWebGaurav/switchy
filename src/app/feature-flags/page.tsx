@@ -2,11 +2,12 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Zap, Shield, Clock, Code2, ToggleLeft, Rocket } from "lucide-react";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { StudioShell } from "@/components/shared/studio-shell";
 
 export const metadata: Metadata = {
   title: "Feature Flags",
   description:
-    "Implement feature flags in your app with Switchyy. Control feature rollouts, A/B tests, and app behavior in real-time without redeploying.",
+    "Implement feature flags in your app with Switchy. Control feature rollouts, A/B tests, and app behavior in real-time without redeploying.",
   keywords: [
     "feature flags",
     "feature flag service",
@@ -21,14 +22,15 @@ export const metadata: Metadata = {
   openGraph: {
     title: `Feature Flags | ${SITE_NAME}`,
     description:
-      "Implement feature flags in your app with Switchyy. Control feature rollouts in real-time.",
+      "Implement feature flags in your app with Switchy. Control feature rollouts in real-time.",
     url: `${SITE_URL}/feature-flags`,
   },
 };
 
 export default function FeatureFlagsPage() {
   return (
-    <main className="flex-1">
+    <StudioShell>
+      <div className="bg-white text-stone-900">
       {/* Hero */}
       <section className="relative bg-gradient-to-b from-indigo-50/50 to-white py-20 px-6">
         <div className="max-w-4xl mx-auto text-center">
@@ -203,6 +205,7 @@ export default function FeatureFlagsPage() {
           </div>
         </div>
       </section>
-    </main>
+      </div>
+    </StudioShell>
   );
 }

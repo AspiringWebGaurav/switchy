@@ -54,8 +54,8 @@ ${templateContent}
       headers: {
         "Content-Type": "application/javascript",
         // Edge functions + Redis are fast enough to warrant low TTL, enabling near-instant real-time switches
-        // We use 60s CDN cache with 300s stale-while-revalidate.
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        // Browser caches for 60s, Edge CDN caches for 60s with 300s stale-while-revalidate.
+        "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
       },
     });
 
@@ -75,7 +75,7 @@ ${templateContent}
       return withCors(res);
     } catch {
       // If even reading the template fails, return a dummy script to not break client execution
-      return withCors(new NextResponse('console.error("Switchyy delivery failed. Safe mode applied.");', {
+      return withCors(new NextResponse('console.error("Switchy delivery failed. Safe mode applied.");', {
         headers: { "Content-Type": "application/javascript" }
       }));
     }

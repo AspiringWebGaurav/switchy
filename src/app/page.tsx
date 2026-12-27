@@ -1,13 +1,7 @@
-import { LandingHero, HomeBackground } from "@/components/landing/hero";
-import { Footer } from "@/components/shared/footer";
+import { LandingView } from "@/features/landing";
 
-export default function Home() {
-  return (
-    <main className="flex flex-1 flex-col overflow-hidden">
-      <HomeBackground>
-        <LandingHero />
-        <Footer />
-      </HomeBackground>
-    </main>
-  );
+export const dynamic = "force-static";
+
+export default function HomePage() {
+  return <LandingView />;
 }

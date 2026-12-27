@@ -12,6 +12,7 @@ export interface Project {
   publicKey: string;
   detected?: boolean;
   enabled?: boolean;
+  currentMode?: string; // Denormalized from policies/mode to eliminate N+1 reads on list
   activeTemplateId?: string; // ID of custom template to use, or undefined for default (glass)
   settings?: ProjectVisibilitySettings;
   createdAt: number;

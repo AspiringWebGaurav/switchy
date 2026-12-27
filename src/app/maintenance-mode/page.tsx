@@ -2,6 +2,7 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Wrench, Clock, Bell, Shield, Palette, Rocket } from "lucide-react";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { StudioShell } from "@/components/shared/studio-shell";
 
 export const metadata: Metadata = {
   title: "Maintenance Mode",
@@ -28,7 +29,8 @@ export const metadata: Metadata = {
 
 export default function MaintenanceModePage() {
   return (
-    <main className="flex-1">
+    <StudioShell>
+      <div className="bg-white text-stone-900">
       {/* Hero */}
       <section className="relative bg-gradient-to-b from-amber-50/50 to-white py-20 px-6">
         <div className="max-w-4xl mx-auto text-center">
@@ -203,6 +205,7 @@ export default function MaintenanceModePage() {
           </div>
         </div>
       </section>
-    </main>
+      </div>
+    </StudioShell>
   );
 }

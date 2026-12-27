@@ -1,7 +1,5 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -10,43 +8,106 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# next.js, turborepo & build output
 /.next/
 /out/
+/build/
+/dist/
+/target/
+.turbo/
+next-env.d.ts
+*.tsbuildinfo
 
-# production
-/build
+# vercel
+.vercel/
+.vercel
 
-# misc
-.DS_Store
+# environment & secrets
+.env
+.env.*
+.env*.local
+*.env
+!.env.example
+*.vault
+vault/
+.vault_attempts
 *.pem
-.local
-.local/
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+serviceAccountKey*.json
+*firebase-adminsdk*.json
+credentials*.json
+secrets*.json
 
-# test
-/test
-/test-results
-test-summary.json
-playwright-results.json
-.pw-project.json
+# firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+/functions/lib/
+/functions/node_modules/
 
-# debug
+# agent & local AI configs
+.agents/
+.gemini/
+.claude/
+.cursor/
+.windsurf/
+.codex/
+.cline/
+.roocode/
+.aider*
+CLAUDE.local.md
+AGENTS.local.md
+scratch/
+source-read-only/
+
+# testing, coverage & audit outputs
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+playwright/
+.playwright/
+screenshot/
+
+# backups & temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.backup
+*.json.backup
+db-backup*.json
+*~
+
+# logs & runtime data
+logs/
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+lerna-debug.log*
+pids/
+*.pid
+*.seed
+*.pid.lock
 
-# env files
-.env*
-!.env.example
-!.env.production
+# IDEs & editors
+.idea/
+.vscode/
+*.swp
+*.swo
 
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

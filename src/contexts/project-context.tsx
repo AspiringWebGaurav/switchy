@@ -7,10 +7,12 @@ import {
   useCallback,
   useEffect,
   useRef,
-  ReactNode,
+  type ReactNode,
 } from "react";
 import type { ModeValue, ModeConfig, ModePolicy } from "@/types/policy";
 import type { Project } from "@/types/project";
+import { resilientFetch, type LifecycleState } from "@/lib/resilience";
+import { CLIENT_FETCH_TIMEOUT_MS } from "@/config/constants";
 
 export type ConnectionState = "waiting" | "detected" | "connected" | "disconnected";
 
@@ -22,6 +24,7 @@ interface ProjectContextValue {
   project: ProjectData | null;
   loading: boolean;
   error: Error | null;
+  lifecycleState: LifecycleState;
 
   connectionState: ConnectionState;
   mode: ModeValue;
@@ -56,10 +59,17 @@ interface ProjectProviderProps {
   children: ReactNode;
 }
 
+/**
+ * Hobby-safe ProjectProvider:
+ * - Zero auto-connecting EventSource streams or background polling storms.
+ * - Uses on-demand fetch (`refetch`) + BroadcastChannel for instant multi-tab sync.
+ * - Users can opt in to live SSE streaming explicitly inside the Events tab.
+ */
 export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
   const [project, setProject] = useState<ProjectData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  const [lifecycleState, setLifecycleState] = useState<LifecycleState>("initializing");
 
   const [connectionState, setConnectionState] = useState<ConnectionState>("waiting");
   const [mode, setModeState] = useState<ModeValue>("live");
@@ -72,18 +82,25 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "applying" | "saved" | "error">("idle");
 
-  const sseVersionRef = useRef<number>(0);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const versionRef = useRef<number>(0);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
-  const tabIdRef = useRef<string>(`tab-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+  const tabIdRef = useRef<string>("");
+
+  useEffect(() => {
+    tabIdRef.current = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  }, []);
 
   const fetchProject = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch(`/api/v1/projects/${projectId}`);
+      setLifecycleState("initializing");
+      const res = await resilientFetch(`/api/v1/projects/${projectId}`, {
+        timeoutMs: CLIENT_FETCH_TIMEOUT_MS,
+        circuit: "api:projects",
+        retries: 1,
+      });
       if (!res.ok) {
-        throw new Error("Failed to fetch project");
+        throw new Error(`Failed to fetch project (${res.status})`);
       }
       const json = await res.json();
       const data = json.data as ProjectData;
@@ -97,171 +114,57 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
       if (data.policy) {
         setModeState(data.policy.value);
         setConfig(data.policy.config);
-        sseVersionRef.current = data.policy.updatedAt;
+        versionRef.current = data.policy.updatedAt;
       }
+      setLifecycleState("ready");
     } catch (err) {
       setError(err instanceof Error ? err : new Error("Failed to fetch project"));
+      setLifecycleState("degraded");
     } finally {
       setLoading(false);
     }
   }, [projectId]);
 
   useEffect(() => {
-    fetchProject();
-  }, [fetchProject]);
-
-  useEffect(() => {
-    if (connectionState !== "waiting" || loading) return;
-
-    const poll = async () => {
-      if (typeof document !== "undefined" && document.hidden) return;
+    const controller = new AbortController();
+    (async () => {
       try {
-        const res = await fetch(`/api/v1/projects/${projectId}`);
-        if (!res.ok) return;
-        const json = await res.json();
-        const d = json.data;
-        if (!d) return;
-        if (d.enabled === true) {
-          setConnectionState("connected");
-          setProject((prev) => (prev ? { ...prev, enabled: true } : prev));
-          stopPolling();
-        } else if (d.detected === true) {
-          setConnectionState("detected");
-          setProject((prev) => (prev ? { ...prev, detected: true } : prev));
-          stopPolling();
-        }
-      } catch {
-        /* silent */
-      }
-    };
-
-    function stopPolling() {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-      if (pollTimeoutRef.current) {
-        clearTimeout(pollTimeoutRef.current);
-        pollTimeoutRef.current = null;
-      }
-    }
-
-    pollRef.current = setInterval(poll, 5000);
-    pollTimeoutRef.current = setTimeout(stopPolling, 120000);
-
-    return stopPolling;
-  }, [connectionState, loading, projectId]);
-
-  useEffect(() => {
-    if (!project?.publicKey) return;
-
-    const eventsUrl = `/api/v1/events/${projectId}?key=${encodeURIComponent(project.publicKey)}`;
-    let evtSource: EventSource | null = null;
-    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
-    let sseFailStart: number | null = null;
-    let isDisposed = false;
-
-    function stopFallback() {
-      if (fallbackTimer) {
-        clearInterval(fallbackTimer);
-        fallbackTimer = null;
-      }
-    }
-
-    function startFallback() {
-      if (fallbackTimer || isDisposed) return;
-      fallbackTimer = setInterval(async () => {
-        if (typeof document !== "undefined" && document.hidden) return;
-        try {
-          const res = await fetch(`/api/v1/projects/${projectId}/policy`, {
-            cache: "no-store",
-          });
-          if (!res.ok) return;
-          const json = await res.json();
-          const p = json.data as ModePolicy;
-          if (!p || p.updatedAt <= sseVersionRef.current) return;
-          sseVersionRef.current = p.updatedAt;
-          setModeState(p.value);
-          setConfig(p.config);
-        } catch {
-          /* silent */
-        }
-      }, 15000);
-    }
-
-    function connectSSE() {
-      if (isDisposed || evtSource) return;
-      try {
-        const source = new EventSource(eventsUrl);
-        evtSource = source;
-
-        source.addEventListener("mode", (e: MessageEvent) => {
-          try {
-            const data = JSON.parse(e.data);
-            if (!data.version || data.version <= sseVersionRef.current) return;
-            sseVersionRef.current = data.version;
-            setModeState(data.mode);
-            setConfig({
-              message: data.message,
-              buttonText: data.buttonText,
-              redirectUrl: data.redirect,
-            });
-          } catch {
-            /* silent */
-          }
+        const res = await resilientFetch(`/api/v1/projects/${projectId}`, {
+          timeoutMs: CLIENT_FETCH_TIMEOUT_MS,
+          circuit: "api:projects",
+          retries: 1,
+          signal: controller.signal,
         });
-
-        source.onopen = () => {
-          sseFailStart = null;
-          stopFallback();
-        };
-
-        source.onerror = () => {
-          if (!sseFailStart) sseFailStart = Date.now();
-          if (Date.now() - sseFailStart > 30000) {
-            source.close();
-            if (evtSource === source) evtSource = null;
-            startFallback();
-          }
-        };
-      } catch {
-        startFallback();
+        if (controller.signal.aborted) return;
+        if (!res.ok) throw new Error(`Failed to fetch project (${res.status})`);
+        const json = await res.json();
+        const data = json.data as ProjectData;
+        setProject(data);
+        if (data.enabled === true) setConnectionState("connected");
+        else if (data.enabled === false) setConnectionState("disconnected");
+        else if (data.detected === true) setConnectionState("detected");
+        else setConnectionState("waiting");
+        if (data.policy) {
+          setModeState(data.policy.value);
+          setConfig(data.policy.config);
+          versionRef.current = data.policy.updatedAt;
+        }
+        setLifecycleState("ready");
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err : new Error("Failed to fetch project"));
+          setLifecycleState("degraded");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }
-
-    function disconnectSSE() {
-      if (evtSource) {
-        evtSource.close();
-        evtSource = null;
-      }
-      stopFallback();
-    }
-
-    // Connect initially only if page is visible
-    if (typeof document === "undefined" || !document.hidden) {
-      connectSSE();
-    }
-
-    // Suspend SSE when tab is in background to save Vercel serverless GB-hours;
-    // seamlessly reconnects and catches up via Last-Event-ID when user returns.
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        disconnectSSE();
-      } else {
-        connectSSE();
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
+    })();
     return () => {
-      isDisposed = true;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      disconnectSSE();
+      controller.abort();
     };
-  }, [project?.publicKey, projectId]);
+  }, [projectId]);
 
-  // BroadcastChannel for multi-tab sync
+  // Local multi-tab sync via BroadcastChannel (zero server cost)
   useEffect(() => {
     if (typeof window === "undefined" || !("BroadcastChannel" in window)) {
       return;
@@ -272,15 +175,13 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
 
     channel.onmessage = (event: MessageEvent) => {
       const msg = event.data;
-      // Ignore messages from this tab or for different projects
-      if (msg.source === tabIdRef.current || msg.projectId !== projectId) {
+      if (!msg || msg.source === tabIdRef.current || msg.projectId !== projectId) {
         return;
       }
-      // Update state from other tab's broadcast
-      if (msg.version > sseVersionRef.current) {
-        sseVersionRef.current = msg.version;
+      if (msg.version > versionRef.current) {
+        versionRef.current = msg.version;
         setModeState(msg.mode);
-        setConfig(msg.config);
+        if (msg.config) setConfig(msg.config);
       }
     };
 
@@ -298,34 +199,36 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
       setSaveStatus("applying");
 
       try {
-        const res = await fetch(`/api/v1/projects/${projectId}/policy`, {
+        const res = await resilientFetch(`/api/v1/projects/${projectId}/policy`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ value: newMode }),
+          timeoutMs: CLIENT_FETCH_TIMEOUT_MS,
+          circuit: "api:policy",
         });
 
         if (res.ok) {
           const json = await res.json();
           const updatedPolicy = json.data;
-          // Broadcast to other tabs
+          const nextVersion = updatedPolicy?.updatedAt || Date.now();
+          versionRef.current = nextVersion;
           if (broadcastChannelRef.current && updatedPolicy) {
             broadcastChannelRef.current.postMessage({
               type: "mode_change",
               projectId,
               mode: newMode,
               config: updatedPolicy.config || config,
-              version: updatedPolicy.updatedAt || Date.now(),
+              version: nextVersion,
               source: tabIdRef.current,
             });
           }
           setSaveStatus("saved");
           setTimeout(() => setSaveStatus("idle"), 2000);
           return true;
-        } else {
-          setModeState(prevMode);
-          setSaveStatus("error");
-          return false;
         }
+        setModeState(prevMode);
+        setSaveStatus("error");
+        return false;
       } catch {
         setModeState(prevMode);
         setSaveStatus("error");
@@ -354,10 +257,9 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
           setSaveStatus("saved");
           setTimeout(() => setSaveStatus("idle"), 2000);
           return true;
-        } else {
-          setSaveStatus("error");
-          return false;
         }
+        setSaveStatus("error");
+        return false;
       } catch {
         setSaveStatus("error");
         return false;
@@ -383,10 +285,9 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
         if (res.ok) {
           setProject((prev) => (prev ? { ...prev, enabled } : prev));
           return true;
-        } else {
-          setConnectionState(prevState);
-          return false;
         }
+        setConnectionState(prevState);
+        return false;
       } catch {
         setConnectionState(prevState);
         return false;
@@ -399,6 +300,7 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
     project,
     loading,
     error,
+    lifecycleState,
     connectionState,
     mode,
     config,

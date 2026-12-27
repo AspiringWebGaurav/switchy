@@ -1,12 +1,13 @@
 import { Metadata } from "next";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { StudioShell } from "@/components/shared/studio-shell";
 
 export const metadata: Metadata = {
   title: {
     default: "Documentation",
     template: `%s | Docs | ${SITE_NAME}`,
   },
-  description: `Learn how to integrate ${SITE_NAME} into your app. Comprehensive documentation for feature flags, mode switching, and real-time updates.`,
+  description: `Complete documentation for ${SITE_NAME}: quickstart, SDK & API reference, all 22 modes, real-time SSE, visibility rules, and architecture.`,
   alternates: {
     canonical: `${SITE_URL}/docs`,
   },
@@ -42,7 +43,11 @@ export default function DocsLayout({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      {children}
+      <StudioShell>
+        <div className="min-h-[calc(100svh-4rem)] flex flex-col">
+          {children}
+        </div>
+      </StudioShell>
     </>
   );
 }

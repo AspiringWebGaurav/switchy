@@ -3,13 +3,14 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Wifi, Sliders, Key, Trash2, Power, Check, Zap, Copy, CheckCircle2, RotateCw, Code2, ChevronLeft, ChevronRight, Search, X, Loader2, AlertCircle, Sparkles } from "lucide-react";
+import { Wifi, Sliders, Key, Trash2, Power, Check, Zap, Copy, CheckCircle2, RotateCw, Code2, ChevronLeft, ChevronRight, Search, X, Loader2, AlertCircle, Sparkles, Eye, EyeOff } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ConfirmModal } from "@/components/shared/confirm-modal";
-import { frameworks, getSnippet, type FrameworkId } from "@/config/frameworks";
+import { frameworks, getSnippet, getAiPrompt, type FrameworkId } from "@/config/frameworks";
 import { FrameworkIcon } from "@/components/ui/framework-icon";
 import { useSmartSearch } from "@/hooks/use-smart-search";
 import { MaskedKey } from "@/components/ui/masked-key";
+import { useToast } from "@/components/shared/toast-provider";
 
 interface Project {
   id: string;
@@ -38,15 +39,23 @@ const modeLabels: Record<string, { label: string; color: string }> = {
 
 export function ProjectOverview({ project, onRefresh, onNavigateToModes }: ProjectOverviewProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const [toggling, setToggling] = useState(false);
+  const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | undefined>(undefined);
   const [deleting, setDeleting] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [appUrl, setAppUrl] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copiedFor, setCopiedFor] = useState<FrameworkId | null>(null);
+  const [promptCopiedFor, setPromptCopiedFor] = useState<FrameworkId | null>(null);
   const [selectedFramework, setSelectedFramework] = useState<FrameworkId>("html");
+  const copied = copiedFor === selectedFramework;
+  const promptCopied = promptCopiedFor === selectedFramework;
   const [slideIndex, setSlideIndex] = useState(0);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showSetupBanner, setShowSetupBanner] = useState(false);
+  const [showOnboardingKey, setShowOnboardingKey] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Smart search with Trie, fuzzy matching, and suggestions
   const frameworkLabels = useMemo(() => frameworks.map(f => f.label), []);
@@ -57,25 +66,30 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
   });
 
   useEffect(() => {
-    setAppUrl(window.location.origin);
+    const t = setTimeout(() => setAppUrl(window.location.origin), 0);
+    return () => clearTimeout(t);
   }, []);
 
   // Setup banner: show for 30s after first activation, then hide forever
   useEffect(() => {
     const key = `setup-banner-seen-${project.id}`;
     const seen = localStorage.getItem(key);
-    
+
     if (project.enabled === true && !seen) {
-      setShowSetupBanner(true);
+      const showTimer = setTimeout(() => setShowSetupBanner(true), 0);
       localStorage.setItem(key, "1");
       const timer = setTimeout(() => setShowSetupBanner(false), 30000);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(showTimer);
+        clearTimeout(timer);
+      };
     }
   }, [project.id, project.enabled]);
 
-  const connectionState: ConnectionState = project.enabled === true
+  const effectiveEnabled = optimisticEnabled !== undefined ? optimisticEnabled : project.enabled;
+  const connectionState: ConnectionState = effectiveEnabled === true
     ? "connected"
-    : project.enabled === false
+    : effectiveEnabled === false
     ? "disconnected"
     : project.detected
     ? "detected"
@@ -104,7 +118,8 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
 
   // Reset slide index when search changes
   useEffect(() => {
-    setSlideIndex(0);
+    const t = setTimeout(() => setSlideIndex(0), 0);
+    return () => clearTimeout(t);
   }, [search.query]);
 
   // Auto-select first matching framework
@@ -112,7 +127,8 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
     if (filteredFrameworks.length > 0 && search.query.trim()) {
       const firstMatch = filteredFrameworks[0];
       if (firstMatch && firstMatch.id !== selectedFramework) {
-        setSelectedFramework(firstMatch.id);
+        const t = setTimeout(() => setSelectedFramework(firstMatch.id), 0);
+        return () => clearTimeout(t);
       }
     }
   }, [filteredFrameworks, search.query, selectedFramework]);
@@ -135,30 +151,75 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
   }, [search]);
 
   const currentFramework = frameworks.find(f => f.id === selectedFramework)!;
+  const maskedKey = project.publicKey.startsWith("pk_")
+    ? `pk_${"•".repeat(20)}`
+    : "•".repeat(Math.min(project.publicKey.length || 20, 24));
+  const displayScriptUrl = `${appUrl}/switchy.js?key=${showOnboardingKey ? project.publicKey : maskedKey}&project=${project.id}`;
   const currentSnippet = getSnippet(selectedFramework, scriptUrl);
+  const displaySnippet = getSnippet(selectedFramework, displayScriptUrl);
 
   async function handleToggleConnection(enable: boolean) {
+    const previous = effectiveEnabled;
+    setOptimisticEnabled(enable);
     setToggling(true);
+    setActionError(null);
     try {
-      await fetch(`/api/v1/projects/${project.id}`, {
+      const res = await fetch(`/api/v1/projects/${project.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: enable }),
       });
+      if (!res.ok) {
+        setOptimisticEnabled(previous);
+        const body = await res.json().catch(() => ({}));
+        const msg = body?.error?.message || body?.message || "Failed to update connection state.";
+        setActionError(msg);
+        toast({ title: "Connection update failed", description: msg, variant: "error" });
+        return;
+      }
+      toast({
+        title: enable ? "Project live" : "Project paused",
+        description: enable ? "Overlay connection resumed." : "Overlay paused for visitors.",
+        variant: "success",
+        actionLabel: "Undo",
+        onAction: () => {
+          void handleToggleConnection(!enable);
+        },
+      });
       onRefresh();
+    } catch {
+      setOptimisticEnabled(previous);
+      setActionError("Network error while updating connection state.");
+      toast({ title: "Network error", description: "Could not reach server.", variant: "error" });
     } finally {
       setToggling(false);
     }
   }
 
+  async function handleCheckConnection() {
+    setCheckingConnection(true);
+    setActionError(null);
+    try {
+      await Promise.resolve(onRefresh());
+    } finally {
+      setTimeout(() => setCheckingConnection(false), 450);
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/v1/projects/${project.id}`, { method: "DELETE" });
-      if (res.ok) {
-        router.push("/dashboard");
-        onRefresh();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setActionError(body?.error?.message || body?.message || "Failed to delete project.");
+        return;
       }
+      router.push("/dashboard");
+      onRefresh();
+    } catch {
+      setActionError("Network error while deleting project.");
     } finally {
       setDeleting(false);
       setDeleteModalOpen(false);
@@ -166,95 +227,151 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
   }
 
   function handleCopyScript() {
+    const fw = selectedFramework;
     navigator.clipboard.writeText(currentSnippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopiedFor(fw);
+    setTimeout(() => setCopiedFor((prev) => (prev === fw ? null : prev)), 2000);
   }
 
-  // Onboarding Flow - Compact Layout with Smart Search
+  const currentAiPrompt = useMemo(
+    () =>
+      getAiPrompt(selectedFramework, {
+        projectName: project.name,
+        projectId: project.id,
+        publicKey: project.publicKey,
+        scriptUrl,
+        appUrl,
+      }),
+    [selectedFramework, project.name, project.id, project.publicKey, scriptUrl, appUrl],
+  );
+
+  function handleCopyAiPrompt() {
+    const fw = selectedFramework;
+    navigator.clipboard.writeText(currentAiPrompt);
+    setPromptCopiedFor(fw);
+    setTimeout(() => setPromptCopiedFor((prev) => (prev === fw ? null : prev)), 2200);
+  }
+
+  // Onboarding Flow - Compact Zero-Scroll Guided Layout
   if (isOnboarding) {
     return (
-      <div className="flex flex-col gap-3 h-full">
-        {/* Compact Header with dynamic Activate button */}
-        <div className="space-y-2">
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="flex items-center justify-between gap-3 py-2"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-100 to-violet-100 border border-indigo-200">
-                <Code2 size={18} className="text-indigo-600" />
-              </div>
-              <div className="flex items-baseline gap-2 flex-wrap">
-                <h2 className="text-base font-semibold text-zinc-900">Connect your site</h2>
-                <span className="text-sm text-zinc-400">— select framework & copy snippet</span>
-              </div>
+      <div className="flex flex-col gap-3">
+        {/* Inline Error Banner */}
+        <AnimatePresence>
+          {actionError && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className="flex items-center justify-between gap-2 rounded-[12px] border border-[color:var(--blk-error-soft)] bg-[var(--blk-error-soft)] px-3.5 py-2 text-[12.5px] font-medium text-[color:var(--blk-error)]"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                {actionError}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Dismiss error"
+                className="cursor-pointer rounded p-0.5 hover:bg-black/5"
+              >
+                <X size={14} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Compact Header with 3-step micro-indicator & action buttons */}
+        <motion.div
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-4 py-3 shadow-[var(--bjork-shadow-surface)]"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[color:var(--bjork-accent-muted)] bg-[var(--bjork-accent-soft)]">
+              <Code2 size={17} className="text-[color:var(--blk-accent-ink)]" />
             </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14px] font-semibold text-[color:var(--bjork-text)]">
+                  Connect your site
+                </h2>
+                <StatusBadge
+                  variant={connectionState === "detected" ? "success" : "neutral"}
+                  label={connectionState === "detected" ? "Detected" : "Waiting for script"}
+                  size="sm"
+                  pulse={connectionState === "detected"}
+                />
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-[color:var(--bjork-text-muted)]">
+                1. Pick framework &nbsp;→&nbsp; 2. Paste in{" "}
+                <code className="font-mono text-[11px]">{currentFramework.file}</code> &nbsp;→&nbsp; 3. Verify & activate
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCheckConnection}
+              disabled={checkingConnection || toggling}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-3 text-[12px] font-medium text-[color:var(--bjork-text-medium)] shadow-[var(--bjork-shadow-soft)] transition-colors hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)] disabled:opacity-50"
+            >
+              <RotateCw size={13} className={checkingConnection ? "animate-spin" : ""} />
+              <span>{checkingConnection ? "Checking..." : "Check connection"}</span>
+            </button>
 
             {connectionState === "detected" && (
               <motion.button
-                initial={{ opacity: 0, scale: 0.9 }}
+                type="button"
+                initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
                 onClick={() => handleToggleConnection(true)}
                 disabled={toggling}
-                whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 shadow-md shadow-emerald-200"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[9px] bg-[var(--blk-success)] px-3.5 text-[12px] font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-50"
               >
-                <Zap size={14} />
-                {toggling ? "Activating..." : "Activate Connection"}
+                <Zap size={13} />
+                {toggling ? "Activating..." : "Activate"}
               </motion.button>
             )}
-          </motion.div>
-
-          {/* Connection detected info banner */}
-          {connectionState === "detected" && (
-            <motion.div
-              initial={{ opacity: 0, y: -8, height: 0 }}
-              animate={{ opacity: 1, y: 0, height: "auto" }}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200"
-            >
-              <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-              <span className="text-sm text-emerald-700 font-medium">
-                Connection to your project detected! Click &quot;Activate Connection&quot; to go live.
-              </span>
-            </motion.div>
-          )}
-        </div>
+          </div>
+        </motion.div>
 
         {/* Framework Selector with Smart Search */}
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="rounded-xl border border-zinc-200 bg-white p-3"
+          transition={{ delay: 0.04 }}
+          className="rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-3 shadow-[var(--bjork-shadow-surface)]"
         >
           {/* Smart Search */}
-          <div className="relative mb-3">
+          <div className="relative mb-2.5">
             <div className="relative">
               {search.isSearching ? (
-                <Loader2 size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-500 animate-spin" />
+                <Loader2 size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--blk-accent-ink)] animate-spin" />
               ) : (
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--bjork-text-soft)]" />
               )}
               <input
                 type="text"
-                placeholder="Search framework..."
+                placeholder="Search framework (Next.js, React, Vue, HTML...)"
                 value={search.query}
                 onChange={(e) => search.setQuery(e.target.value)}
                 onFocus={() => setShowSuggestions(true)}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                className={`w-full pl-10 pr-10 py-2 text-sm rounded-lg border bg-zinc-50 focus:bg-white outline-none transition-all ${
+                className={`h-9 w-full rounded-[10px] border bg-[var(--bjork-field)] pl-9 pr-9 text-[13px] text-[color:var(--bjork-text)] outline-none transition-all placeholder:text-[color:var(--bjork-text-soft)] ${
                   !search.results.isSupported && search.query.trim()
-                    ? "border-amber-300 focus:border-amber-400 focus:ring-1 focus:ring-amber-200"
-                    : "border-zinc-200 focus:border-indigo-300 focus:ring-1 focus:ring-indigo-200"
+                    ? "border-[color:var(--blk-warning)] focus:ring-2 focus:ring-[color:var(--blk-warning-soft)]"
+                    : "border-[color:var(--bjork-border)] focus:border-[color:var(--bjork-accent)] focus:ring-2 focus:ring-[color:var(--bjork-accent-soft)]"
                 }`}
               />
               {search.query && (
                 <button
+                  type="button"
                   onClick={handleResetSearch}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+                  aria-label="Clear framework search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[color:var(--bjork-text-soft)] transition-colors hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)]"
                 >
                   <X size={14} />
                 </button>
@@ -268,22 +385,23 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  className="absolute z-20 top-full left-0 right-0 mt-1 bg-white rounded-lg border border-zinc-200 shadow-lg overflow-hidden"
+                  className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-[11px] border border-[color:var(--bjork-border)] bg-[var(--bjork-menu)] shadow-lg"
                 >
                   {search.suggestions.map((suggestion, idx) => {
                     const fw = frameworks.find(f => f.label === suggestion);
                     return (
                       <button
+                        type="button"
                         key={suggestion}
                         onClick={() => handleSelectSuggestion(suggestion)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left hover:bg-indigo-50 transition-colors ${
-                          idx === 0 ? "bg-zinc-50" : ""
+                        className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors hover:bg-[var(--bjork-surface-hover)] ${
+                          idx === 0 ? "bg-[var(--bjork-panel)]" : ""
                         }`}
                       >
                         {fw && <FrameworkIcon svg={fw.svg} hex={fw.hex} size={16} />}
-                        <span className="font-medium text-zinc-800">{suggestion}</span>
+                        <span className="font-medium text-[color:var(--bjork-text)]">{suggestion}</span>
                         {idx === 0 && (
-                          <span className="ml-auto text-xs text-indigo-500 font-medium">Best match</span>
+                          <span className="ml-auto text-[11px] font-medium text-[color:var(--blk-accent-ink)]">Best match</span>
                         )}
                       </button>
                     );
@@ -301,22 +419,23 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
                   exit={{ opacity: 0, height: 0 }}
                   className="mt-2"
                 >
-                  <div className={`flex items-start gap-2 px-3 py-2.5 rounded-lg text-sm ${
+                  <div className={`flex items-start gap-2 rounded-[10px] px-3 py-2 text-[12.5px] ${
                     search.results.isSupported
-                      ? "bg-indigo-50 text-indigo-700"
-                      : "bg-amber-50 text-amber-700"
+                      ? "bg-[var(--bjork-accent-soft)] text-[color:var(--blk-accent-ink)]"
+                      : "bg-[var(--blk-warning-soft)] text-[color:var(--blk-warning)]"
                   }`}>
                     {search.results.isSupported ? (
-                      <Sparkles size={16} className="shrink-0 mt-0.5" />
+                      <Sparkles size={14} className="mt-0.5 shrink-0" />
                     ) : (
-                      <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                      <AlertCircle size={14} className="mt-0.5 shrink-0" />
                     )}
                     <div className="flex-1">
                       <p>{search.results.message}</p>
                       {search.results.suggestion && (
                         <button
+                          type="button"
                           onClick={() => handleSelectSuggestion(search.results.suggestion!)}
-                          className="mt-1 text-xs font-medium underline underline-offset-2 hover:no-underline"
+                          className="mt-0.5 cursor-pointer text-[11.5px] font-semibold underline underline-offset-2 hover:no-underline"
                         >
                           Use {search.results.suggestion} instead
                         </button>
@@ -331,47 +450,54 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
           {/* Framework Carousel */}
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setSlideIndex(Math.max(0, slideIndex - 1))}
               disabled={slideIndex === 0}
-              className="shrink-0 p-2 rounded-lg border border-zinc-200 text-zinc-400 hover:text-zinc-600 hover:bg-zinc-50 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+              aria-label="Previous frameworks"
+              className="flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[9px] border border-[color:var(--bjork-border)] p-2 text-[color:var(--bjork-text-muted)] transition-all hover:bg-[var(--bjork-surface-hover)] disabled:cursor-not-allowed disabled:opacity-30 sm:min-h-[38px] sm:min-w-[38px]"
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={16} />
             </button>
 
-            <div className="flex-1 flex gap-2 overflow-hidden">
+            <div className="hide-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto sm:overflow-hidden">
               {visibleFrameworks.map((fw) => (
                 <button
+                  type="button"
                   key={fw.id}
                   onClick={() => setSelectedFramework(fw.id)}
-                  className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium rounded-lg transition-all ${
+                  className={`flex min-h-[44px] min-w-[108px] flex-1 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-3 py-2 text-[13px] font-medium transition-all sm:min-h-[38px] sm:min-w-0 sm:shrink ${
                     selectedFramework === fw.id
-                      ? "bg-indigo-100 text-indigo-700 border border-indigo-200"
-                      : "bg-zinc-50 text-zinc-600 border border-zinc-200 hover:bg-zinc-100"
+                      ? "border border-[color:var(--bjork-accent-muted)] bg-[var(--bjork-accent-soft)] text-[color:var(--blk-accent-ink)] shadow-[var(--bjork-shadow-soft)]"
+                      : "border border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] text-[color:var(--bjork-text-medium)] hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)]"
                   }`}
                 >
-                  <FrameworkIcon svg={fw.svg} hex={fw.hex} size={18} />
+                  <FrameworkIcon svg={fw.svg} hex={fw.hex} size={17} />
                   <span className="truncate">{fw.label}</span>
                 </button>
               ))}
             </div>
 
             <button
+              type="button"
               onClick={() => setSlideIndex(Math.min(maxSlideIndex, slideIndex + 1))}
               disabled={slideIndex >= maxSlideIndex}
-              className="shrink-0 p-2 rounded-lg border border-zinc-200 text-zinc-400 hover:text-zinc-600 hover:bg-zinc-50 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+              aria-label="Next frameworks"
+              className="flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[9px] border border-[color:var(--bjork-border)] p-2 text-[color:var(--bjork-text-muted)] transition-all hover:bg-[var(--bjork-surface-hover)] disabled:cursor-not-allowed disabled:opacity-30 sm:min-h-[38px] sm:min-w-[38px]"
             >
-              <ChevronRight size={18} />
+              <ChevronRight size={16} />
             </button>
           </div>
 
-          {/* Page indicator - inline */}
           {maxSlideIndex > 0 && (
-            <div className="flex justify-center gap-1 mt-2">
+            <div className="mt-2 flex justify-center gap-1">
               {Array.from({ length: maxSlideIndex + 1 }).map((_, i) => (
-                <div
+                <button
+                  type="button"
                   key={i}
-                  className={`h-1 w-3 rounded-full transition-all ${
-                    i === slideIndex ? "bg-indigo-500" : "bg-zinc-200"
+                  aria-label={`Framework page ${i + 1}`}
+                  onClick={() => setSlideIndex(i)}
+                  className={`h-1 cursor-pointer rounded-full transition-all ${
+                    i === slideIndex ? "w-4 bg-[var(--bjork-accent)]" : "w-2 bg-[color:var(--bjork-border-strong)]"
                   }`}
                 />
               ))}
@@ -379,86 +505,90 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
           )}
         </motion.div>
 
-        {/* Code Snippet */}
+        {/* Code Snippet (masked key by default, Copy copies real snippet) */}
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className={`rounded-xl border p-3 flex-1 min-h-0 flex flex-col ${
-            connectionState === "detected" 
-              ? "border-emerald-200 bg-emerald-50/50" 
-              : "border-zinc-200 bg-white"
+          transition={{ delay: 0.08 }}
+          className={`rounded-[16px] border p-3.5 shadow-[var(--bjork-shadow-surface)] ${
+            connectionState === "detected"
+              ? "border-[color:var(--blk-success-soft)] bg-[var(--blk-success-soft)]/30"
+              : "border-[color:var(--bjork-border)] bg-[var(--bjork-surface)]"
           }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <span className="text-sm font-semibold text-zinc-800">{currentFramework.label}</span>
-              <span className="text-sm text-zinc-400 ml-2">{currentFramework.file}</span>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-[color:var(--bjork-text)]">
+                {currentFramework.label}
+              </span>
+              <code className="rounded-[6px] bg-[var(--bjork-panel)] px-1.5 py-0.5 font-mono text-[11px] text-[color:var(--bjork-text-muted)]">
+                {currentFramework.file}
+              </code>
             </div>
-            <StatusBadge
-              variant={connectionState === "detected" ? "success" : "neutral"}
-              label={connectionState === "detected" ? "Detected" : "Not Connected"}
-              size="sm"
-            />
-          </div>
 
-          <div className="relative flex-1 min-h-0">
-            <AnimatePresence mode="wait">
-              <motion.pre
-                key={selectedFramework}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="text-sm font-mono text-zinc-700 bg-zinc-50 rounded-lg p-3 pr-20 border border-zinc-200 overflow-x-auto whitespace-pre-wrap leading-relaxed h-full max-h-[120px] overflow-y-auto"
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowOnboardingKey((v) => !v)}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-2.5 text-[11.5px] font-medium text-[color:var(--bjork-text-medium)] transition-colors hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)]"
               >
-                {currentSnippet}
-              </motion.pre>
-            </AnimatePresence>
-            <div className="absolute top-2 right-2">
+                {showOnboardingKey ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>{showOnboardingKey ? "Hide key" : "Reveal key"}</span>
+              </button>
               <motion.button
-                onClick={handleCopyScript}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                  copied 
-                    ? "bg-emerald-600 text-white" 
-                    : "bg-indigo-600 text-white hover:bg-indigo-700"
+                type="button"
+                onClick={handleCopyAiPrompt}
+                whileTap={{ scale: 0.97 }}
+                title={`Copy dynamic ${currentFramework.label} AI prompt for installing Switchy mode switching`}
+                className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 text-[11.5px] font-medium transition-all ${
+                  promptCopied
+                    ? "border-[color:var(--blk-success-soft)] bg-[var(--blk-success-soft)] text-[color:var(--blk-success)]"
+                    : "border-[color:var(--bjork-accent-muted)] bg-[var(--bjork-accent-soft)] text-[color:var(--blk-accent-ink)] hover:brightness-95"
                 }`}
               >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? "Copied!" : "Copy"}
+                {promptCopied ? <Check size={13} /> : <Sparkles size={13} />}
+                <span>{promptCopied ? "Prompt copied!" : "Copy AI prompt for mode install"}</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                onClick={handleCopyScript}
+                whileTap={{ scale: 0.97 }}
+                className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[8px] px-3 text-[11.5px] font-semibold transition-all ${
+                  copied
+                    ? "bg-[var(--blk-success)] text-white"
+                    : "bg-[var(--blk-accent-fill)] text-[color:var(--blk-accent-fill-ink)] hover:brightness-105"
+                }`}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? "Copied!" : "Copy snippet"}
               </motion.button>
             </div>
           </div>
-        </motion.div>
 
-        {/* Footer - Delete only */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.15 }}
-          className="flex items-center pt-1"
-        >
-          <motion.button
-            onClick={() => setDeleteModalOpen(true)}
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            className="inline-flex items-center gap-1.5 text-sm text-zinc-500 px-3 py-1.5 rounded-lg border border-zinc-200 hover:border-red-300 hover:bg-red-50 hover:text-red-600 transition-all"
-          >
-            <Trash2 size={14} />
-            Delete project
-          </motion.button>
+          <AnimatePresence mode="wait">
+            <motion.pre
+              key={`${selectedFramework}-${showOnboardingKey ? "shown" : "masked"}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="max-h-[168px] overflow-x-auto overflow-y-auto whitespace-pre-wrap rounded-[11px] border border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] p-3 font-mono text-[12.5px] leading-relaxed text-[color:var(--bjork-text-medium)]"
+            >
+              {displaySnippet}
+            </motion.pre>
+          </AnimatePresence>
         </motion.div>
 
         <ConfirmModal
           open={deleteModalOpen}
           title="Delete Project"
-          message="Are you sure? This action is permanent and cannot be undone."
+          message={`This permanently deletes "${project.name}" and cannot be undone.`}
           warning="All API keys for this project will stop working immediately. Any sites using these keys will lose connection."
-          confirmLabel="Yes, Delete"
-          cancelLabel="No, Keep it"
+          confirmLabel="Delete Project"
+          cancelLabel="Cancel"
           variant="danger"
           loading={deleting}
+          requireConfirmText={project.name}
           onConfirm={handleDelete}
           onCancel={() => setDeleteModalOpen(false)}
         />
@@ -477,14 +607,14 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
             animate={{ opacity: 1, y: 0, height: "auto" }}
             exit={{ opacity: 0, y: -8, height: 0 }}
             transition={{ duration: 0.3 }}
-            className="flex items-center gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 px-5 py-4"
+            className="flex items-center gap-4 rounded-[16px] border border-[color:var(--blk-success-soft)] bg-[var(--blk-success-soft)] px-5 py-4"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500">
-              <CheckCircle2 size={20} className="text-white" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--blk-success)] text-white">
+              <CheckCircle2 size={20} />
             </div>
             <div className="flex-1">
-              <p className="text-base font-medium text-emerald-800">Setup Complete</p>
-              <p className="text-sm text-emerald-600">Your site is integrated and ready to use</p>
+              <p className="text-base font-medium text-[color:var(--bjork-text)]">Setup Complete</p>
+              <p className="text-sm text-[color:var(--bjork-text-muted)]">Your site is integrated and ready to use</p>
             </div>
             <StatusBadge
               variant="success"
@@ -496,23 +626,43 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
       </AnimatePresence>
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
         {/* Connection */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.05 }}
-          className="rounded-xl border border-zinc-200 bg-white p-5"
+          className="rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]"
         >
-          <div className="flex items-center gap-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-100">
-              <Wifi size={20} className="text-emerald-600" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-zinc-500">Connection</p>
-              <p className="text-base font-medium text-zinc-900">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-[color:var(--bjork-text-muted)]">
+                Connection
+              </p>
+              <p className="mt-2.5 text-[24px] font-semibold leading-none tracking-[-0.03em] text-[color:var(--bjork-text)]">
                 {connectionState === "connected" ? "Active" : "Paused"}
               </p>
+              <p className="mt-2.5">
+                <span
+                  className={
+                    connectionState === "connected"
+                      ? "inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--blk-success-soft)] px-2 py-[2px] font-mono text-[11px] font-medium text-[color:var(--blk-success)]"
+                      : "inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--bjork-surface-active)] px-2 py-[2px] font-mono text-[11px] font-medium text-[color:var(--bjork-text-muted)]"
+                  }
+                >
+                  <span
+                    className={
+                      connectionState === "connected"
+                        ? "h-1.5 w-1.5 rounded-full bg-[var(--blk-success)]"
+                        : "h-1.5 w-1.5 rounded-full bg-[var(--bjork-text-soft)]"
+                    }
+                  />
+                  {connectionState === "connected" ? "LIVE" : "OFFLINE"}
+                </span>
+              </p>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border border-[color:var(--blk-success-soft)] bg-[var(--blk-success-soft)]">
+              <Wifi size={18} className="text-[color:var(--blk-success)]" />
             </div>
           </div>
         </motion.div>
@@ -522,26 +672,33 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="rounded-xl border border-zinc-200 bg-white p-5"
+          className="rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]"
         >
-          <div className="flex items-center gap-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-gradient-to-br from-violet-50 to-purple-50 border border-violet-100">
-              <Sliders size={20} className="text-violet-600" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-[color:var(--bjork-text-muted)]">
+                Current Mode
+              </p>
+              <p className="mt-2.5 text-[24px] font-semibold leading-none tracking-[-0.03em] text-[color:var(--bjork-text)]">
+                {modeInfo.label}
+              </p>
+              <div className="mt-2.5">
+                {onNavigateToModes && (
+                  <motion.button
+                    type="button"
+                    onClick={onNavigateToModes}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] border border-[color:var(--bjork-accent-muted)] bg-[var(--bjork-accent-soft)] px-2.5 py-1 text-[11.5px] font-medium text-[color:var(--blk-accent-ink)] transition-colors hover:brightness-95"
+                  >
+                    Change mode
+                  </motion.button>
+                )}
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-zinc-500">Current Mode</p>
-              <p className="text-base font-medium text-zinc-900">{modeInfo.label}</p>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border border-[color:var(--blk-info-soft)] bg-[var(--blk-info-soft)]">
+              <Sliders size={18} className="text-[color:var(--blk-info)]" />
             </div>
-            {onNavigateToModes && (
-              <motion.button
-                onClick={onNavigateToModes}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-700 px-3 py-1.5 rounded-lg border border-indigo-200 hover:bg-indigo-50 transition-colors"
-              >
-                Change
-              </motion.button>
-            )}
           </div>
         </motion.div>
 
@@ -550,15 +707,19 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.15 }}
-          className="rounded-xl border border-zinc-200 bg-white p-5"
+          className="rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]"
         >
-          <div className="flex items-center gap-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-100 shrink-0">
-              <Key size={20} className="text-amber-600" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-medium text-[color:var(--bjork-text-muted)]">
+                Public Key
+              </p>
+              <div className="mt-2">
+                <MaskedKey value={project.publicKey} variant="field" />
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-zinc-500">Public Key</p>
-              <MaskedKey value={project.publicKey} variant="field" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border border-[color:var(--bjork-accent-muted)] bg-[var(--bjork-accent-soft)]">
+              <Key size={18} className="text-[color:var(--blk-accent-ink)]" />
             </div>
           </div>
         </motion.div>
@@ -569,15 +730,16 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.2 }}
-        className="flex flex-wrap gap-3"
+        className="flex flex-wrap gap-2.5"
       >
         {connectionState === "connected" && (
           <motion.button
+            type="button"
             onClick={() => handleToggleConnection(false)}
             disabled={toggling}
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-100 disabled:opacity-50"
+            whileHover={{ scale: 1.015 }}
+            whileTap={{ scale: 0.985 }}
+            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-[color:var(--blk-error-soft)] bg-[var(--blk-error-soft)] px-4 text-[13px] font-medium text-[color:var(--blk-error)] shadow-[var(--bjork-shadow-soft)] transition-all hover:brightness-95 disabled:opacity-50"
           >
             <Power size={14} />
             {toggling ? "..." : "Pause Connection"}
@@ -586,11 +748,12 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
 
         {connectionState === "disconnected" && (
           <motion.button
+            type="button"
             onClick={() => handleToggleConnection(true)}
             disabled={toggling}
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            whileHover={{ scale: 1.015 }}
+            whileTap={{ scale: 0.985 }}
+            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] bg-[var(--blk-success)] px-4 text-[13px] font-medium text-white shadow-[var(--bjork-shadow-soft)] transition-all hover:brightness-105 disabled:opacity-50"
           >
             <RotateCw size={14} className={toggling ? "animate-spin" : ""} />
             {toggling ? "..." : "Resume Connection"}
@@ -598,10 +761,11 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
         )}
 
         <motion.button
+          type="button"
           onClick={() => setDeleteModalOpen(true)}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-500"
+          whileHover={{ scale: 1.015 }}
+          whileTap={{ scale: 0.985 }}
+          className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-4 text-[13px] font-medium text-[color:var(--bjork-text-muted)] shadow-[var(--bjork-shadow-soft)] transition-all hover:border-[color:var(--blk-error-soft)] hover:bg-[var(--blk-error-soft)] hover:text-[color:var(--blk-error)]"
         >
           <Trash2 size={14} />
           Delete Project
@@ -611,12 +775,13 @@ export function ProjectOverview({ project, onRefresh, onNavigateToModes }: Proje
       <ConfirmModal
         open={deleteModalOpen}
         title="Delete Project"
-        message="Are you sure? This action is permanent and cannot be undone."
+        message={`This permanently deletes "${project.name}" and cannot be undone.`}
         warning="All API keys for this project will stop working immediately. Any sites using these keys will lose connection."
-        confirmLabel="Yes, Delete"
-        cancelLabel="No, Keep it"
+        confirmLabel="Delete Project"
+        cancelLabel="Cancel"
         variant="danger"
         loading={deleting}
+        requireConfirmText={project.name}
         onConfirm={handleDelete}
         onCancel={() => setDeleteModalOpen(false)}
       />

@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { getProjectByPublicKey } from "@/lib/services/project.service";
 import { redisGet } from "@/lib/redis/client";
 import { getEventBus } from "@/lib/events/bus";
+import { checkEndpointRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
 import type { ModeEvent, SettingsEvent, AuditEvent } from "@/lib/events/bus";
 
 export const runtime = "nodejs";
@@ -15,12 +16,30 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, Last-Event-ID",
 };
 
+/**
+ * Opt-in SSE endpoint (Hobby-safe).
+ * Clients only open this stream when explicitly toggled on by the user.
+ * Avoids aggressive `retry: 1500` reconnect storms.
+ */
 export async function GET(request: NextRequest, context: RouteContext) {
   const { projectId } = await context.params;
   const key = request.nextUrl.searchParams.get("key");
 
   if (!key) {
     return new Response("Missing key", { status: 400, headers: CORS_HEADERS });
+  }
+
+  const rl = await checkEndpointRateLimit(
+    extractClientIp(request),
+    `events:${projectId}`,
+    20,
+    60
+  );
+  if (!rl.allowed) {
+    return new Response("Too many stream connections", {
+      status: 429,
+      headers: { ...CORS_HEADERS, "Retry-After": String(rl.retryAfter) },
+    });
   }
 
   const project = await getProjectByPublicKey(projectId, key);
@@ -37,7 +56,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
   const bus = getEventBus();
   const encoder = new TextEncoder();
 
-  // cleanupRef is set inside start() so cancel() can share the same cleanup logic
   let cleanupRef: () => void = () => {};
 
   const stream = new ReadableStream({
@@ -62,7 +80,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
         }
       }
 
-      // Expose cleanup to cancel() via the outer ref
       cleanupRef = cleanup;
 
       function write(chunk: string) {
@@ -88,8 +105,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
       }
 
       function settingsHandler(event: SettingsEvent) {
-        // Broadcast as a dedicated `settings` SSE event type so clients can
-        // update domain rules / devOverlayEnabled without a mode change.
         write(
           `event: settings\n` +
             `id: ${event.version}\n` +
@@ -105,7 +120,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
         );
       }
 
-      // Clean up when client disconnects
       request.signal.addEventListener(
         "abort",
         () => {
@@ -119,56 +133,50 @@ export async function GET(request: NextRequest, context: RouteContext) {
         { once: true }
       );
 
-      // Catch-up replay on reconnect via Last-Event-ID (mode + settings events)
+      // Catch-up replay on reconnect via Last-Event-ID
       const lastEventIdHeader = request.headers.get("last-event-id");
       if (lastEventIdHeader) {
         const lastId = parseInt(lastEventIdHeader, 10);
         if (!isNaN(lastId) && lastId > 0) {
-          // Replay last mode event if newer
           redisGet<ModeEvent>(`mode:event:${projectId}`)
             .then((cached) => {
               if (cached && cached.version > lastId) {
                 modeHandler(cached);
               }
             })
-            .catch(() => {
-              /* Redis unavailable — skip catch-up, next live event will correct */
-            });
+            .catch(() => {});
 
-          // Replay last settings event if newer
           redisGet<SettingsEvent>(`settings:event:${projectId}`)
             .then((cached) => {
               if (cached && cached.version > lastId) {
                 settingsHandler(cached);
               }
             })
-            .catch(() => {
-              /* Redis unavailable — skip catch-up */
-            });
+            .catch(() => {});
         }
       }
 
-      // Instruct client to retry after 1500ms on rotation/disconnect
-      write("retry: 1500\n\n");
+      // Hobby-safe: long retry interval instead of 1500ms reconnect storm
+      write("retry: 60000\n\n");
+      write("event: connected\ndata: {\"ok\":true}\n\n");
 
-      // Subscribe to live event bus — zero polling
       bus.on(modeChannel, modeHandler);
       bus.on(settingsChannel, settingsHandler);
       bus.on(auditChannel, auditHandler);
 
-      // Heartbeat every 25 s — keeps proxy/CDN from closing idle connections
+      // Heartbeat every 25s
       heartbeatTimer = setInterval(() => write(":\n\n"), 25000);
 
-      // Gracefully terminate stream at 45s before Vercel's 60s hard kill (avoids 504 Gateway Timeout).
-      // Browser EventSource reconnects seamlessly and catches up via Last-Event-ID.
+      // Gracefully close before serverless hard timeout and let client re-toggle explicitly
       maxLifetimeTimer = setTimeout(() => {
+        write("event: end\ndata: {\"reason\":\"timeout\"}\n\n");
         cleanup();
         try {
           controller.close();
         } catch {
           /* already closed */
         }
-      }, 45000);
+      }, 50000);
     },
     cancel() {
       cleanupRef();

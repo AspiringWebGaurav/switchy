@@ -1,201 +1,223 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ToggleLeft, Info } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { SITE_NAME, SITE_URL } from "@/config/seo";
+import { DocsShell } from "@/features/docs/components/docs-shell";
+import { AnchorHeading, Callout } from "@/features/docs/components/docs-primitives";
+import { DOCS_MODES, type TocItem } from "@/features/docs/data/docs-data";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Mode Switching",
-  description: `Learn about the different modes in ${SITE_NAME}: Live, Maintenance, Custom, and 19 more. Understand when to use each mode and how to configure them.`,
+  description: `Simple guide to all 22 modes in ${SITE_NAME} and when to pick each one.`,
   alternates: {
     canonical: `${SITE_URL}/docs/mode-switching`,
   },
 };
 
-export default function DocsModeSwitchingPage() {
-  return (
-    <div className="flex-1 bg-white">
-      <div className="max-w-4xl mx-auto px-6 py-12">
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-sm text-stone-500 mb-8">
-          <Link href="/docs" className="hover:text-stone-700">
-            Docs
-          </Link>
-          <span>/</span>
-          <span className="text-stone-900 font-medium">Mode Switching</span>
-        </nav>
+const TOC: TocItem[] = [
+  { id: "overview", label: "Overview", level: 2 },
+  { id: "catalog", label: "All 22 modes", level: 2 },
+  { id: "switching-workflow", label: "How to switch modes", level: 2 },
+  { id: "custom-presets", label: "Presets & templates", level: 2 },
+  { id: "safety-rules", label: "Visibility & safety rules", level: 2 },
+];
 
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-10 w-10 rounded-lg bg-violet-100 flex items-center justify-center">
-            <ToggleLeft className="text-violet-600" size={20} />
-          </div>
-          <h1 className="text-3xl font-bold text-stone-900">Mode Switching Guide</h1>
+const CATEGORY_DESCRIPTIONS: Record<
+  "Core" | "Status" | "Away" | "Work" | "Incident" | "Business",
+  string
+> = {
+  Core: "The everyday modes you will use most often.",
+  Status: "Quick labels for offline or preview builds.",
+  Away: "Friendly notices when you or your team step away.",
+  Work: "Let people know you are building, moving, or launching.",
+  Incident: "Clear alerts when something breaks or slows down.",
+  Business: "Storefront, schedule, and product-stage screens.",
+};
+
+export default function DocsModeSwitchingPage() {
+  const categories = [
+    "Core",
+    "Status",
+    "Away",
+    "Work",
+    "Incident",
+    "Business",
+  ] as const;
+
+  return (
+    <DocsShell toc={TOC}>
+      <article className="space-y-12">
+        <div className="space-y-4">
+          <nav
+            className="flex items-center gap-2 text-xs text-slate-500 dark:text-[#8e9099]"
+            aria-label="Breadcrumb"
+          >
+            <Link
+              href="/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Docs
+            </Link>
+            <span>/</span>
+            <span className="text-slate-900 dark:text-[#f5f5f6] font-medium">
+              Mode switching
+            </span>
+          </nav>
+
+          <AnchorHeading id="overview" level={1}>
+            Mode Switching Guide
+          </AnchorHeading>
+          <p className="text-base sm:text-lg leading-7 text-slate-600 dark:text-[#b4b7c2]">
+            {SITE_NAME} comes with 22 ready-to-use modes written in plain
+            language. Rule of thumb: keep your app on{" "}
+            <strong className="text-slate-900 dark:text-[#f5f5f6]">Live</strong>{" "}
+            normally, and pick whichever mode best explains what visitors should
+            know right now.
+          </p>
         </div>
 
-        <p className="text-lg text-stone-600 mb-8">
-          {SITE_NAME} offers 22 built-in modes organized into categories. Learn what each 
-          mode does and when to use it.
-        </p>
+        <section className="space-y-8">
+          <AnchorHeading id="catalog" level={2}>
+            All 22 modes
+          </AnchorHeading>
 
-        {/* Content */}
-        <div className="prose prose-stone max-w-none">
-          <h2 id="core-modes">Core Modes</h2>
-          <p>
-            These are the three primary modes you&apos;ll use most often:
-          </p>
-
-          <div className="not-prose grid gap-4 my-6">
-            {[
-              {
-                name: "Live",
-                color: "bg-emerald-500",
-                desc: "Your app runs normally. No overlay or interruption. This is the default mode.",
-              },
-              {
-                name: "Maintenance",
-                color: "bg-amber-500",
-                desc: "Shows a maintenance page overlay. Users see your custom message but can't access the app.",
-              },
-              {
-                name: "Custom",
-                color: "bg-violet-500",
-                desc: "Display any message, button text, and redirect URL. Full flexibility for any scenario.",
-              },
-            ].map((mode) => (
-              <div
-                key={mode.name}
-                className="flex items-start gap-4 p-4 rounded-lg border border-stone-200"
-              >
-                <span className={`h-3 w-3 rounded-full ${mode.color} mt-1.5`} />
-                <div>
-                  <h4 className="font-semibold text-stone-900">{mode.name}</h4>
-                  <p className="text-sm text-stone-600 mt-1">{mode.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <h2 id="mode-categories">All Mode Categories</h2>
-          
-          <h3>Status Modes</h3>
-          <p>General status indicators for your app:</p>
-          <ul>
-            <li><strong>Offline</strong> — Intentionally taken offline</li>
-            <li><strong>Preview</strong> — Staging/preview environment</li>
-          </ul>
-
-          <h3>Away & Leave Modes</h3>
-          <p>Perfect for solo developers and small teams:</p>
-          <ul>
-            <li><strong>On Leave</strong> — Extended absence</li>
-            <li><strong>Be Right Back</strong> — Short break</li>
-            <li><strong>Vacation</strong> — Holiday period</li>
-            <li><strong>Focus Mode</strong> — Deep work, no interruptions</li>
-          </ul>
-
-          <h3>Work Modes</h3>
-          <p>Development and deployment states:</p>
-          <ul>
-            <li><strong>Working</strong> — Active development</li>
-            <li><strong>Launching Soon</strong> — Pre-launch state</li>
-            <li><strong>Migrating</strong> — Data migration in progress</li>
-            <li><strong>Deploying</strong> — Deployment in progress</li>
-          </ul>
-
-          <h3>Incident Modes</h3>
-          <p>For outages and issues:</p>
-          <ul>
-            <li><strong>Incident</strong> — Active incident being investigated</li>
-            <li><strong>Degraded</strong> — Partial functionality available</li>
-            <li><strong>Outage</strong> — Complete service outage</li>
-          </ul>
-
-          <h3>Business Modes</h3>
-          <p>Business-related states:</p>
-          <ul>
-            <li><strong>Closed</strong> — Business closed</li>
-            <li><strong>Coming Soon</strong> — Pre-launch landing</li>
-            <li><strong>Paused</strong> — Temporarily paused</li>
-            <li><strong>Moved</strong> — Redirecting to new location</li>
-            <li><strong>Beta</strong> — Beta testing phase</li>
-            <li><strong>Holiday</strong> — Holiday closure</li>
-          </ul>
-
-          <h2 id="switching-modes">How to Switch Modes</h2>
-          <ol>
-            <li>Go to your project dashboard</li>
-            <li>Click on the &quot;Modes&quot; tab</li>
-            <li>Select your desired mode from the grid</li>
-            <li>Optionally customize the message, button text, and redirect URL</li>
-            <li>Click &quot;Save&quot; — changes apply instantly</li>
-          </ol>
-
-          <div className="not-prose my-6 p-4 rounded-lg border border-blue-200 bg-blue-50">
-            <div className="flex gap-3">
-              <Info className="text-blue-600 shrink-0" size={20} />
-              <div>
-                <p className="font-medium text-blue-900">Real-Time Updates</p>
-                <p className="text-sm text-blue-700 mt-1">
-                  Mode changes propagate to all connected clients instantly via SSE. 
-                  No page refresh required.
+          {categories.map((cat) => (
+            <div key={cat} className="space-y-3">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f5f5f6]">
+                  {cat}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-[#8e9099]">
+                  {CATEGORY_DESCRIPTIONS[cat]}
                 </p>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {DOCS_MODES.filter((m) => m.category === cat).map((mode) => (
+                  <div
+                    key={mode.id}
+                    className="rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#161820] p-4 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-[#f5f5f6]">
+                        <span
+                          className={cn(
+                            "h-2.5 w-2.5 rounded-full",
+                            mode.dotClass
+                          )}
+                        />
+                        {mode.label}
+                      </span>
+                      <code className="rounded bg-slate-900/6 dark:bg-white/8 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:text-[#c9cad1]">
+                        {mode.id}
+                      </code>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-[#a3a3ab] leading-5">
+                      {mode.description}
+                    </p>
+                    <p className="text-[11.5px] text-slate-500 dark:text-[#8e9099] leading-5">
+                      <strong className="font-medium text-slate-700 dark:text-[#c9cad1]">
+                        Best for:
+                      </strong>{" "}
+                      {mode.whenToUse}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          ))}
+        </section>
 
-          <h2 id="custom-presets">Custom Presets</h2>
-          <p>
-            Save your frequently used configurations as presets. Each preset stores:
+        <section className="space-y-4">
+          <AnchorHeading id="switching-workflow" level={2}>
+            How to switch modes
+          </AnchorHeading>
+          <ol className="space-y-2.5 text-sm sm:text-base leading-7 text-slate-600 dark:text-[#a3a3ab] list-decimal pl-5">
+            <li>Open your project inside the {SITE_NAME} dashboard.</li>
+            <li>Go to the <strong className="text-slate-900 dark:text-[#f5f5f6]">Modes</strong> tab and click the mode you want.</li>
+            <li>
+              Update the short message, optional button text, and optional link
+              so visitors know what to do next.
+            </li>
+            <li>
+              Click <strong className="text-slate-900 dark:text-[#f5f5f6]">Save</strong>.{" "}
+              {SITE_NAME} clears the cache and pushes the update to connected
+              live tabs right away.
+            </li>
+            <li>
+              When you are finished, simply switch back to{" "}
+              <code className="font-mono text-xs">live</code>.
+            </li>
+          </ol>
+        </section>
+
+        <section className="space-y-4">
+          <AnchorHeading id="custom-presets" level={2}>
+            Presets &amp; templates
+          </AnchorHeading>
+          <p className="text-sm sm:text-base leading-7 text-slate-600 dark:text-[#a3a3ab]">
+            Do you use the same maintenance notice or holiday banner every
+            month? Save it as a <strong className="text-slate-900 dark:text-[#f5f5f6]">Preset</strong>{" "}
+            so you can apply it in one click next time. Want your own design
+            instead of the built-in glass overlay? Save custom HTML/CSS inside
+            the <strong className="text-slate-900 dark:text-[#f5f5f6]">Templates</strong>{" "}
+            tab.
           </p>
-          <ul>
-            <li>Preset name</li>
-            <li>Custom message</li>
-            <li>Button text</li>
-            <li>Redirect URL</li>
+          <Callout variant="tip" title="Your custom text is remembered">
+            If you switch from <code className="font-mono text-xs">custom</code>{" "}
+            to another mode and come back later, Switchy automatically brings
+            back your saved custom message, button text, and link.
+          </Callout>
+        </section>
+
+        <section className="space-y-4">
+          <AnchorHeading id="safety-rules" level={2}>
+            Visibility &amp; safety rules
+          </AnchorHeading>
+          <ul className="space-y-2.5 text-sm sm:text-base leading-7 text-slate-600 dark:text-[#a3a3ab] list-disc pl-5">
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Dev-site toggle:
+              </strong>{" "}
+              hide overlays on <code className="font-mono text-xs">localhost</code>{" "}
+              so you can keep building even while production is in maintenance
+              mode.
+            </li>
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Domain allowlist / blocklist:
+              </strong>{" "}
+              choose exactly which domains should show or skip overlays.
+            </li>
+            <li>
+              <strong className="text-slate-900 dark:text-[#f5f5f6]">
+                Project overrides user defaults:
+              </strong>{" "}
+              rules set inside a specific project always win over your global
+              account defaults.
+            </li>
           </ul>
-          <p>
-            Switch between presets with one click instead of re-entering the same 
-            information each time.
-          </p>
-        </div>
+        </section>
 
-        {/* Navigation */}
-        <div className="flex items-center justify-between mt-12 pt-8 border-t border-stone-200">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-900/10 dark:border-white/10 pt-8">
           <Link
             href="/docs/feature-flags"
-            className="flex items-center gap-2 text-stone-600 hover:text-stone-900"
+            className="inline-flex min-h-[40px] items-center gap-2 text-sm text-slate-600 dark:text-[#a3a3ab] hover:text-slate-900 dark:hover:text-white"
           >
-            <ArrowLeft size={16} />
-            Feature Flags
+            <ArrowLeft className="h-4 w-4" />
+            Feature flags
           </Link>
           <Link
             href="/docs/architecture"
-            className="flex items-center gap-2 text-violet-600 hover:text-violet-800 font-medium"
+            className="inline-flex min-h-[40px] items-center gap-2 text-sm font-medium text-slate-900 dark:text-[#b8d0e8] hover:underline underline-offset-4"
           >
-            Architecture
-            <ArrowRight size={16} />
+            Architecture deep dive
+            <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
-
-        {/* Related Links */}
-        <div className="mt-8 p-6 rounded-xl bg-stone-50 border border-stone-200">
-          <h3 className="font-semibold text-stone-900 mb-3">Related Resources</h3>
-          <div className="flex flex-wrap gap-4">
-            <Link
-              href="/maintenance-mode"
-              className="text-violet-600 hover:underline text-sm"
-            >
-              Maintenance Mode Overview →
-            </Link>
-            <Link
-              href="/real-time-mode-switching"
-              className="text-violet-600 hover:underline text-sm"
-            >
-              Real-Time Switching →
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+      </article>
+    </DocsShell>
   );
 }

@@ -4,6 +4,9 @@ import { getProjectById } from "@/lib/services/project.service";
 import { getUserById } from "@/lib/services/user.service";
 import { getModePolicy, updateModePolicy } from "@/lib/services/policy.service";
 import { updatePolicySchema } from "@/lib/validators/policy";
+import { checkEndpointRateLimit } from "@/lib/utils/rate-limit";
+import { logger } from "@/lib/utils/logger";
+import { recordApiError, recordApiLatency } from "@/lib/utils/telemetry";
 import { success, error } from "@/lib/utils/response";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import type { ResolvedVisibility } from "@/lib/events/bus";
@@ -58,15 +61,24 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 
     return success(policy);
   } catch (err) {
-    console.error("[Policy] Get failed:", err);
+    recordApiError("/api/v1/projects/[id]/policy", err);
+    logger.error("policy.get_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to get policy", 500);
   }
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
+  const startedAt = performance.now();
   try {
     const user = await verifySession();
     if (!user) return error("Unauthorized", 401);
+
+    const rl = await checkEndpointRateLimit(user.uid, "policy:update", 60, 60);
+    if (!rl.allowed) {
+      const res = error("Too many mode changes. Please wait a moment.", 429);
+      res.headers.set("Retry-After", String(rl.retryAfter));
+      return res;
+    }
 
     const { id } = await context.params;
     const project = await getProjectById(id);
@@ -108,9 +120,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       },
     });
 
+    recordApiLatency("/api/v1/projects/[id]/policy", performance.now() - startedAt, 200);
     return success(updated);
   } catch (err) {
-    console.error("[Policy] Update failed:", err);
+    recordApiError("/api/v1/projects/[id]/policy", err);
+    recordApiLatency("/api/v1/projects/[id]/policy", performance.now() - startedAt, 500);
+    logger.error("policy.update_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to update policy", 500);
   }
 }

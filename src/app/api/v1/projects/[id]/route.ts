@@ -8,6 +8,9 @@ import {
 import { getModePolicy, nextVersion } from "@/lib/services/policy.service";
 import { getUserById } from "@/lib/services/user.service";
 import { updateProjectSchema } from "@/lib/validators/project";
+import { checkEndpointRateLimit } from "@/lib/utils/rate-limit";
+import { logger } from "@/lib/utils/logger";
+import { recordApiError, recordApiLatency } from "@/lib/utils/telemetry";
 import { success, error } from "@/lib/utils/response";
 import { getEventBus } from "@/lib/events/bus";
 import { redisSet, redisDel } from "@/lib/redis/client";
@@ -64,14 +67,23 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 
     return success({ ...project, policy });
   } catch (err) {
-    console.error("[Project] Get failed:", err);
+    recordApiError("/api/v1/projects/[id]", err);
+    logger.error("project.get_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to get project", 500);
   }
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
+  const startedAt = performance.now();
   const user = await verifySession();
   if (!user) return error("Unauthorized", 401);
+
+  const rl = await checkEndpointRateLimit(user.uid, "projects:update", 60, 60);
+  if (!rl.allowed) {
+    const res = error("Too many update requests. Please slow down.", 429);
+    res.headers.set("Retry-After", String(rl.retryAfter));
+    return res;
+  }
 
   const { id } = await context.params;
   const project = await getProjectById(id);
@@ -116,7 +128,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         getEventBus().emit(`mode:${id}`, event);
         redisDel(`decide:${id}`).catch(() => {});
         redisSet(`mode:event:${id}`, event, EVENT_STORE_TTL).catch((e) =>
-          console.warn(`[Project] Redis SET failed for mode:event:${id}:`, e)
+          logger.warn("project.redis_set_failed", { key: `mode:event:${id}`, error: String(e) })
         );
 
         logAuditEvent({
@@ -139,7 +151,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         getEventBus().emit(`mode:${id}`, event);
         redisDel(`decide:${id}`).catch(() => {});
         redisSet(`mode:event:${id}`, event, EVENT_STORE_TTL).catch((e) =>
-          console.warn(`[Project] Redis SET failed for mode:event:${id}:`, e)
+          logger.warn("project.redis_set_failed", { key: `mode:event:${id}`, error: String(e) })
         );
 
         logAuditEvent({
@@ -184,14 +196,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         getEventBus().emit(`settings:${id}`, settingsEvent);
         // Persist for SSE replay on reconnect
         redisSet(`settings:event:${id}`, settingsEvent, EVENT_STORE_TTL).catch((e) =>
-          console.warn(`[Project] Redis SET failed for settings:event:${id}:`, e)
+          logger.warn("project.redis_set_failed", { key: `settings:event:${id}`, error: String(e) })
         );
       }
     }
 
+    recordApiLatency("/api/v1/projects/[id]", performance.now() - startedAt, 200);
     return success(updated);
   } catch (err) {
-    console.error("[Projects] Update failed:", err);
+    recordApiError("/api/v1/projects/[id]", err);
+    recordApiLatency("/api/v1/projects/[id]", performance.now() - startedAt, 500);
+    logger.error("project.update_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to update project", 500);
   }
 }
@@ -228,7 +243,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     await deleteProject(id);
     return success({ message: "Project deleted" });
   } catch (err) {
-    console.error("[Project] Delete failed:", err);
+    recordApiError("/api/v1/projects/[id]", err);
+    logger.error("project.delete_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to delete project", 500);
   }
 }

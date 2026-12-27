@@ -221,7 +221,7 @@
     a.href = origin;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    a.textContent = "Switchyy";
+    a.textContent = "Switchy";
     a.style.cssText =
       "color:rgba(255,255,255,0.5);text-decoration:none;font-weight:600;" +
       "transition:color 0.2s ease;";

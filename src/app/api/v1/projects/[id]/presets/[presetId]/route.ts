@@ -2,6 +2,9 @@ import { NextRequest } from "next/server";
 import { verifySession } from "@/lib/services/auth.service";
 import { getProjectById } from "@/lib/services/project.service";
 import { getPreset, updatePreset, deletePreset } from "@/lib/services/preset.service";
+import { checkEndpointRateLimit } from "@/lib/utils/rate-limit";
+import { logger } from "@/lib/utils/logger";
+import { recordApiError } from "@/lib/utils/telemetry";
 import { success, error } from "@/lib/utils/response";
 import { z } from "zod";
 
@@ -32,7 +35,8 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 
     return success(preset);
   } catch (err) {
-    console.error("[Preset] Get failed:", err);
+    recordApiError("/api/v1/projects/[id]/presets/[presetId]", err);
+    logger.error("preset.get_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to get preset", 500);
   }
 }
@@ -41,6 +45,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const user = await verifySession();
     if (!user) return error("Unauthorized", 401);
+
+    const rl = await checkEndpointRateLimit(user.uid, "presets:update", 30, 60);
+    if (!rl.allowed) {
+      const res = error("Too many requests. Please slow down.", 429);
+      res.headers.set("Retry-After", String(rl.retryAfter));
+      return res;
+    }
 
     const { id, presetId } = await context.params;
     const project = await getProjectById(id);
@@ -60,7 +71,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     return success(preset);
   } catch (err) {
-    console.error("[Preset] Update failed:", err);
+    recordApiError("/api/v1/projects/[id]/presets/[presetId]", err);
+    logger.error("preset.update_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to update preset", 500);
   }
 }
@@ -69,6 +81,13 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
     const user = await verifySession();
     if (!user) return error("Unauthorized", 401);
+
+    const rl = await checkEndpointRateLimit(user.uid, "presets:delete", 30, 60);
+    if (!rl.allowed) {
+      const res = error("Too many requests. Please slow down.", 429);
+      res.headers.set("Retry-After", String(rl.retryAfter));
+      return res;
+    }
 
     const { id, presetId } = await context.params;
     const project = await getProjectById(id);
@@ -81,7 +100,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
     return success({ message: "Preset deleted" });
   } catch (err) {
-    console.error("[Preset] Delete failed:", err);
+    recordApiError("/api/v1/projects/[id]/presets/[presetId]", err);
+    logger.error("preset.delete_failed", { error: err instanceof Error ? err.message : String(err) });
     return error("Failed to delete preset", 500);
   }
 }

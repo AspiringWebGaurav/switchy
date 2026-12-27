@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { useAuth } from "@/hooks/use-auth";
+import Image from "next/image";
+import { notifyAuthChanged, useAuth } from "@/hooks/use-auth";
 import { Logo } from "@/components/shared/logo";
 import { LogOut, BookOpen } from "lucide-react";
 import { useLoginModal } from "@/hooks/use-login-modal";
@@ -10,7 +11,7 @@ import { useLoginModal } from "@/hooks/use-login-modal";
 export function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const { openLogin } = useLoginModal();
   const isDocsPage = pathname === "/docs";
 
@@ -33,30 +34,33 @@ export function Navbar() {
     setDropdownOpen(false);
     try {
       const { signOut } = await import("firebase/auth");
-      const { auth } = await import("@/lib/firebase/client");
-      await signOut(auth);
+      const { getClientAuth } = await import("@/lib/firebase/client");
+      const clientAuth = getClientAuth();
+      if (clientAuth) await signOut(clientAuth);
     } catch {}
     await fetch("/api/v1/auth/session", { method: "DELETE" });
+    setUser(null);
+    notifyAuthChanged(false);
     router.push("/");
     router.refresh();
   }
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-stone-200/80">
-      <div className="flex h-14 items-center justify-between px-6 lg:px-10">
+      <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6 lg:px-10">
         {/* Left — Logo (always goes to homepage) */}
         <button
           onClick={() => router.push("/")}
-          className="cursor-pointer"
+          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center"
         >
-          <Logo size="md" />
+          <Logo size="md" tone="dark" />
         </button>
 
         {/* Right — Docs + Auth */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4">
           <button
             onClick={() => router.push("/docs")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors ${
+            className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors sm:min-h-[36px] sm:min-w-0 ${
               isDocsPage
                 ? "font-medium text-indigo-600"
                 : "text-stone-500 hover:text-stone-700"
@@ -75,9 +79,12 @@ export function Navbar() {
                 className="relative h-9 w-9 rounded-full overflow-hidden ring-2 ring-stone-200 transition-all hover:ring-indigo-300 focus:outline-none focus:ring-indigo-400"
               >
                 {user.avatar ? (
-                  <img
+                  <Image
                     src={user.avatar}
                     alt={user.name}
+                    width={36}
+                    height={36}
+                    unoptimized
                     className="h-full w-full object-cover"
                     referrerPolicy="no-referrer"
                   />

@@ -1,43 +1,98 @@
+import * as React from "react";
 import { APP_NAME } from "@/config/constants";
 
-interface LogoProps {
-  size?: "sm" | "md" | "lg";
-  showText?: boolean;
+/**
+ * Canonical Switchy brand mark geometry — single source of truth across
+ * headers, sidebars, footers, loaders, favicons, and templates.
+ */
+export const SWITCHY_LOGO_VIEWBOX = "0 0 34 34";
+export const SWITCHY_LOGO_RADIUS = 9;
+export const SWITCHY_LOGO_PATH = "M9 7h16v4H13v4h12v12H9v-4h12v-4H9Z";
+
+export type LogoMarkTone = "auto" | "dark" | "light";
+
+interface LogoMarkProps {
+  className?: string;
+  size?: number;
+  tone?: LogoMarkTone;
+  ariaHidden?: boolean;
 }
 
-const sizeMap = {
-  sm: { box: "h-7 w-7", text: "text-lg" },
-  md: { box: "h-8 w-8", text: "text-xl" },
-  lg: { box: "h-10 w-10", text: "text-2xl" },
-};
+export function LogoMark({
+  className = "h-8 w-8",
+  size,
+  tone = "auto",
+  ariaHidden = true,
+}: LogoMarkProps) {
+  const bg =
+    tone === "dark"
+      ? "#0f172a"
+      : tone === "light"
+      ? "#f4f4f5"
+      : "var(--switchy-mark-bg, var(--mpt-mark-bg, #f4f4f5))";
+  const fg =
+    tone === "dark"
+      ? "#f8fafc"
+      : tone === "light"
+      ? "#0b0b0d"
+      : "var(--switchy-mark-fg, var(--mpt-mark-fg, #0b0b0d))";
 
-function LogoIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" fill="none" className={className}>
-      <defs>
-        <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#6366f1"/>
-          <stop offset="100%" stopColor="#8b5cf6"/>
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="6" fill="url(#logoGrad)"/>
-      <rect x="7" y="12" width="18" height="8" rx="4" fill="rgba(255,255,255,0.3)"/>
-      <circle cx="21" cy="16" r="3" fill="#fff"/>
-      <path d="M14 7L12 13h2l-1.5 6 4-5.5h-2L16 7z" fill="#fff" opacity="0.9"/>
+    <svg
+      width={size}
+      height={size}
+      viewBox={SWITCHY_LOGO_VIEWBOX}
+      fill="none"
+      shapeRendering="geometricPrecision"
+      aria-hidden={ariaHidden}
+      focusable="false"
+      className={className}
+    >
+      <rect width="34" height="34" rx={SWITCHY_LOGO_RADIUS} fill={bg} />
+      <path d={SWITCHY_LOGO_PATH} fill={fg} />
     </svg>
   );
 }
 
-export function Logo({ size = "md", showText = true }: LogoProps) {
+interface LogoProps {
+  size?: "sm" | "md" | "lg";
+  showText?: boolean;
+  tone?: LogoMarkTone;
+  textClassName?: string;
+}
+
+const sizeMap = {
+  sm: { box: "h-7 w-7", text: "text-base" },
+  md: { box: "h-8 w-8", text: "text-lg" },
+  lg: { box: "h-10 w-10", text: "text-2xl" },
+};
+
+export function Logo({
+  size = "md",
+  showText = true,
+  tone = "auto",
+  textClassName,
+}: LogoProps) {
   const s = sizeMap[size];
   return (
-    <div className="flex items-center gap-2.5">
-      <LogoIcon className={s.box} />
+    <span className="inline-flex items-center gap-2.5">
+      <LogoMark className={`${s.box} shrink-0`} tone={tone} />
       {showText && (
-        <span className={`font-bold tracking-tight text-stone-900 ${s.text}`}>
+        <span
+          className={
+            textClassName ??
+            `font-semibold tracking-tight ${
+              tone === "dark"
+                ? "text-slate-900"
+                : tone === "light"
+                ? "text-[#f5f5f6]"
+                : ""
+            } ${s.text}`
+          }
+        >
           {APP_NAME}
         </span>
       )}
-    </div>
+    </span>
   );
 }

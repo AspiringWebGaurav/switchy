@@ -1,0 +1,15 @@
+{
+  "name": "node-domexception",
+  "version": "1.0.0",
+  "description": "Local native DOMException shim replacing deprecated node-domexception",
+  "type": "module",
+  "main": "./index.cjs",
+  "exports": {
+    ".": {
+      "import": "./index.js",
+      "require": "./index.cjs",
+      "default": "./index.js"
+    }
+  },
+  "license": "MIT"
+}

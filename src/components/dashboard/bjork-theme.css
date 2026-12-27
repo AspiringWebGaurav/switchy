@@ -1,0 +1,231 @@
+/* Scoped warm cream / sand / terracotta design system from @isaiahbjork/app-dashboard-shell.
+ * Strictly isolated to .bjork-dashboard so landing, docs, auth, and legal routes remain unchanged.
+ */
+
+.bjork-dashboard {
+  --bjork-bg: #f7f3ea;
+  --bjork-surface: #fffcf6;
+  --bjork-surface-muted: rgba(247, 243, 234, 0.92);
+  --bjork-surface-hover: #f5efe3;
+  --bjork-surface-active: #efe7d8;
+  --bjork-panel: #f7f3ea;
+  --bjork-menu: rgba(255, 252, 246, 0.98);
+  --bjork-field: rgba(255, 252, 246, 0.96);
+  --bjork-field-muted: rgba(248, 242, 231, 0.82);
+  --bjork-field-inset: rgba(239, 231, 216, 0.72);
+  --bjork-error-bg: #fff0e8;
+  --bjork-text: #171717;
+  --bjork-text-strong: rgba(23, 23, 23, 0.9);
+  --bjork-text-medium: rgba(23, 23, 23, 0.72);
+  --bjork-text-muted: rgba(23, 23, 23, 0.56);
+  --bjork-text-soft: rgba(23, 23, 23, 0.46);
+  --bjork-text-faint: rgba(23, 23, 23, 0.22);
+  --bjork-inverted-text: #fff8f0;
+  --bjork-border: #eee6db;
+  --bjork-border-muted: #f5ede2;
+  --bjork-border-strong: #e1d7c8;
+  --bjork-thumb: #a49b8e;
+  --bjork-track: #ded6ca;
+  --bjork-accent: #ec7d43;
+  --bjork-accent-hover: #f0935f;
+  --bjork-accent-soft: rgba(236, 125, 67, 0.12);
+  --bjork-accent-muted: rgba(236, 125, 67, 0.22);
+  --bjork-accent-foreground: #3f2112;
+  --bjork-shadow-surface:
+    inset 0 7px 14px rgba(88, 72, 49, 0.045),
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.92),
+    inset 1px 0 0 rgba(88, 72, 49, 0.026),
+    inset -1px 0 0 rgba(255, 255, 255, 0.68),
+    0 14px 22px -9px rgba(66, 52, 33, 0.11);
+  --bjork-shadow-soft:
+    inset 0 1px 0 rgba(88, 72, 49, 0.045),
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.86);
+  --bjork-shadow-panel:
+    inset 0 1px 0 rgba(88, 72, 49, 0.04),
+    inset 1px 0 0 rgba(88, 72, 49, 0.024),
+    inset -1px 0 0 rgba(255, 255, 255, 0.64),
+    0 18px 38px -30px rgba(66, 52, 33, 0.2);
+  --bjork-shadow-menu:
+    inset 0 1px 0 rgba(88, 72, 49, 0.04),
+    inset 0 12px 24px rgba(88, 72, 49, 0.022),
+    inset 1px 0 0 rgba(88, 72, 49, 0.024),
+    inset -1px 0 0 rgba(255, 255, 255, 0.62),
+    0 22px 44px -26px rgba(66, 52, 33, 0.22);
+  --bjork-shadow-inset:
+    inset 0 1px 10px rgba(88, 72, 49, 0.12),
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.72);
+  --bjork-ring-offset: #f7f3ea;
+
+  /* Semantic tokens used by app-dashboard-shell & enhanced Switchy cards */
+  --blk-accent-fill: #ec7d43;
+  --blk-accent-fill-ink: #fffaf5;
+  --blk-accent-ink: #b94a15;
+  --blk-success: #16794f;
+  --blk-success-soft: rgba(22, 121, 79, 0.11);
+  --blk-warning: #9a5b0c;
+  --blk-warning-soft: rgba(217, 138, 22, 0.14);
+  --blk-error: #b9382c;
+  --blk-error-soft: rgba(185, 56, 44, 0.1);
+  --blk-info: #5b3fd6;
+  --blk-info-soft: rgba(91, 63, 214, 0.1);
+  --blk-chart-ghost: rgba(88, 72, 49, 0.28);
+
+  background-color: var(--bjork-bg);
+  color: var(--bjork-text);
+  color-scheme: light;
+}
+
+/* Dark mode support for both Switchy's [data-theme="dark"] and Tailwind's .dark */
+:is(html[data-theme="dark"], .dark) .bjork-dashboard,
+.bjork-dashboard[data-bjork-theme="dark"] {
+  --bjork-bg: #111111;
+  --bjork-surface: #151515;
+  --bjork-surface-muted: rgba(17, 17, 17, 0.92);
+  --bjork-surface-hover: #1b1b1b;
+  --bjork-surface-active: #242424;
+  --bjork-panel: #111111;
+  --bjork-menu: rgba(18, 18, 18, 0.98);
+  --bjork-field: rgba(18, 18, 18, 0.95);
+  --bjork-field-muted: rgba(18, 18, 18, 0.55);
+  --bjork-field-inset: rgba(9, 9, 9, 0.78);
+  --bjork-error-bg: #1c100b;
+  --bjork-text: #ededed;
+  --bjork-text-strong: rgba(237, 237, 237, 0.92);
+  --bjork-text-medium: rgba(237, 237, 237, 0.74);
+  --bjork-text-muted: rgba(237, 237, 237, 0.6);
+  --bjork-text-soft: rgba(237, 237, 237, 0.42);
+  --bjork-text-faint: rgba(237, 237, 237, 0.22);
+  --bjork-inverted-text: #080808;
+  --bjork-border: #252525;
+  --bjork-border-muted: #1c1c1c;
+  --bjork-border-strong: #363636;
+  --bjork-thumb: #626262;
+  --bjork-track: #090909;
+  --bjork-accent: #ec5c13;
+  --bjork-accent-hover: #f07832;
+  --bjork-accent-soft: rgba(236, 92, 19, 0.14);
+  --bjork-accent-muted: rgba(236, 92, 19, 0.26);
+  --bjork-accent-foreground: #fff2ea;
+  --bjork-shadow-surface:
+    inset 0 7px 14px rgba(255, 255, 255, 0.025),
+    inset 0 0.5px 0.5px rgba(255, 255, 255, 0.06),
+    0 14px 20px -6px rgba(0, 0, 0, 0.45);
+  --bjork-shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --bjork-shadow-panel:
+    inset 0 1px 0 rgba(255, 255, 255, 0.035),
+    0 18px 36px -28px rgba(0, 0, 0, 0.9);
+  --bjork-shadow-menu:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    inset 0 12px 24px rgba(255, 255, 255, 0.018),
+    inset 0 -18px 26px rgba(0, 0, 0, 0.24),
+    0 22px 42px -22px rgba(0, 0, 0, 0.9);
+  --bjork-shadow-inset: inset 0 1px 10px rgba(0, 0, 0, 0.48);
+  --bjork-ring-offset: #080808;
+
+  --blk-accent-fill: #ec5c13;
+  --blk-accent-fill-ink: #fff6f0;
+  --blk-accent-ink: #ff8f54;
+  --blk-success: #45c88c;
+  --blk-success-soft: rgba(69, 200, 140, 0.14);
+  --blk-warning: #f0b24a;
+  --blk-warning-soft: rgba(240, 178, 74, 0.14);
+  --blk-error: #f17469;
+  --blk-error-soft: rgba(241, 116, 105, 0.14);
+  --blk-info: #a58fff;
+  --blk-info-soft: rgba(165, 143, 255, 0.14);
+  --blk-chart-ghost: rgba(237, 237, 237, 0.28);
+
+  color-scheme: dark;
+}
+
+.font-bjork-display {
+  font-family: var(--font-bjork-display, "DM Serif Display", Georgia, serif);
+}
+
+.bjork-dashboard .font-mono,
+.bjork-dashboard code {
+  font-family: var(--font-bjork-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.bjork-dashboard .hide-scrollbar,
+.bjork-dashboard .no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.bjork-dashboard .hide-scrollbar::-webkit-scrollbar,
+.bjork-dashboard .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tactile card surface helper */
+.bjork-card {
+  border: 1px solid var(--bjork-border);
+  background: var(--bjork-surface);
+  box-shadow: var(--bjork-shadow-surface);
+}
+
+/* Harmonize existing Switchy tab panels (Keys, Modes, Templates, Events, Settings)
+ * with the scoped --bjork-* light/dark palette without altering any tab logic or markup. */
+.bjork-tab-surface .bg-white,
+.bjork-tab-surface .bg-white\/75 {
+  background-color: var(--bjork-surface);
+  box-shadow: var(--bjork-shadow-surface);
+}
+
+.bjork-tab-surface .bg-zinc-50 {
+  background-color: var(--bjork-panel);
+}
+
+.bjork-tab-surface .bg-zinc-100,
+.bjork-tab-surface .bg-zinc-100\/80 {
+  background-color: var(--bjork-surface-active);
+}
+
+.bjork-tab-surface .border-zinc-200,
+.bjork-tab-surface .border-zinc-200\/80,
+.bjork-tab-surface .border-zinc-100 {
+  border-color: var(--bjork-border);
+}
+
+.bjork-tab-surface .text-zinc-900,
+.bjork-tab-surface .text-zinc-800 {
+  color: var(--bjork-text);
+}
+
+.bjork-tab-surface .text-zinc-700,
+.bjork-tab-surface .text-zinc-600 {
+  color: var(--bjork-text-medium);
+}
+
+.bjork-tab-surface .text-zinc-500 {
+  color: var(--bjork-text-muted);
+}
+
+.bjork-tab-surface .text-zinc-400 {
+  color: var(--bjork-text-soft);
+}
+
+.bjork-tab-surface .hover\:bg-zinc-50:hover,
+.bjork-tab-surface .hover\:bg-zinc-100:hover {
+  background-color: var(--bjork-surface-hover);
+}
+
+.bjork-tab-surface pre {
+  border-color: var(--bjork-border);
+  background-color: var(--bjork-panel);
+  color: var(--bjork-text-medium);
+}
+
+.bjork-tab-surface input[type="text"],
+.bjork-tab-surface input[type="search"],
+.bjork-tab-surface textarea {
+  background-color: var(--bjork-field);
+  border-color: var(--bjork-border);
+  color: var(--bjork-text);
+}
+
+.bjork-tab-surface input::placeholder,
+.bjork-tab-surface textarea::placeholder {
+  color: var(--bjork-text-soft);
+}
