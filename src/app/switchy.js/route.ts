@@ -38,7 +38,8 @@ export async function GET(request: NextRequest) {
     }
 
     const templateContent = getScriptTemplate();
-    const layoutContent = decision.mode !== "live" ? getGlassLayout() : ""; 
+    const isPending = Boolean((decision as { pending?: boolean }).pending);
+    const layoutContent = decision.mode !== "live" || isPending ? getGlassLayout() : ""; 
     
     // Construct the payload
     // We inject __SWITCHY_PRELOAD and the standard layout to remove network overhead
@@ -53,9 +54,11 @@ ${templateContent}
       status: 200,
       headers: {
         "Content-Type": "application/javascript",
+        // Never cache pending responses so dashboard activation dismisses immediately on refresh.
         // Edge functions + Redis are fast enough to warrant low TTL, enabling near-instant real-time switches
-        // Browser caches for 60s, Edge CDN caches for 60s with 300s stale-while-revalidate.
-        "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": isPending
+          ? "no-store"
+          : "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
       },
     });
 

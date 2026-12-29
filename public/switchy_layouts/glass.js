@@ -394,6 +394,44 @@
       overlay.style.cssText = OVERLAY_CSS;
       addGlows(overlay);
 
+      function handleDismiss() {
+        if (ctx && typeof ctx.dismissPending === "function") {
+          ctx.dismissPending();
+          return;
+        }
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        if (document.documentElement) document.documentElement.classList.remove("switchy-lock");
+        if (document.body) document.body.classList.remove("switchy-lock");
+      }
+
+      // Close (X) button
+      var closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "Dismiss Switchy detection overlay");
+      closeBtn.style.cssText =
+        "position:absolute;top:20px;right:20px;z-index:20;" +
+        "display:inline-flex;align-items:center;justify-content:center;" +
+        "width:36px;height:36px;border-radius:9999px;" +
+        "border:1px solid rgba(255,255,255,0.14);" +
+        "background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.75);" +
+        "cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);" +
+        "transition:all 0.2s cubic-bezier(0.16,1,0.3,1);";
+      closeBtn.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M18 6L6 18M6 6l12 12"/></svg>';
+      closeBtn.onmouseenter = function () {
+        closeBtn.style.background = "rgba(255,255,255,0.14)";
+        closeBtn.style.color = "rgba(255,255,255,0.98)";
+        closeBtn.style.borderColor = "rgba(255,255,255,0.28)";
+      };
+      closeBtn.onmouseleave = function () {
+        closeBtn.style.background = "rgba(255,255,255,0.06)";
+        closeBtn.style.color = "rgba(255,255,255,0.75)";
+        closeBtn.style.borderColor = "rgba(255,255,255,0.14)";
+      };
+      closeBtn.onclick = handleDismiss;
+      overlay.appendChild(closeBtn);
+
       var content = buildContent();
 
       var lockPath =
@@ -426,8 +464,38 @@
       desc.textContent = "This is the only time you will see this screen. Head to your dashboard to activate your project and enable full control.";
       content.appendChild(desc);
 
-      // CTA Button
-      content.appendChild(buildButton(ctx.origin + "/dashboard", "Go to Dashboard", true, "#6366f1"));
+      // Action buttons
+      var actions = document.createElement("div");
+      actions.style.cssText =
+        "display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;margin-top:28px;";
+      var dashBtn = buildButton(ctx.origin + "/dashboard", "Go to Dashboard", true, "#6366f1");
+      dashBtn.style.marginTop = "0";
+      dashBtn.target = "_blank";
+      dashBtn.rel = "noopener noreferrer";
+      actions.appendChild(dashBtn);
+
+      var dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.textContent = "Dismiss";
+      dismissBtn.style.cssText =
+        "display:inline-flex;align-items:center;justify-content:center;" +
+        "padding:12px 22px;border-radius:10px;" +
+        "border:1px solid rgba(255,255,255,0.16);" +
+        "background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.82);" +
+        "font-size:14px;font-weight:500;cursor:pointer;" +
+        "transition:all 0.2s cubic-bezier(0.16,1,0.3,1);";
+      dismissBtn.onmouseenter = function () {
+        dismissBtn.style.background = "rgba(255,255,255,0.12)";
+        dismissBtn.style.color = "rgba(255,255,255,0.98)";
+      };
+      dismissBtn.onmouseleave = function () {
+        dismissBtn.style.background = "rgba(255,255,255,0.06)";
+        dismissBtn.style.color = "rgba(255,255,255,0.82)";
+      };
+      dismissBtn.onclick = handleDismiss;
+      actions.appendChild(dismissBtn);
+
+      content.appendChild(actions);
 
       // Feature list
       content.appendChild(buildFeatureList());

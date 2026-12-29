@@ -44,8 +44,14 @@ export const switchyTemplate = `(function () {
   var currentMode = null;
   var evtSource = null;
   var _removeTimer = null;
+  var _pendingTimer = null;
+  var _pendingChecks = 0;
+  var _PENDING_MAX_CHECKS = 20;
+  var _PENDING_INTERVAL_MS = 15000;
+  var _escListener = null;
   var _visibilityConfig = null;
   var CACHE_KEY = "switchy_config_" + projectId;
+  var DISMISS_KEY = "switchy_pending_dismissed_" + projectId;
   var CACHE_TTL = 5 * 60 * 1000;
   var layoutCache = {};
   var DEFAULT_LAYOUT = "glass";
@@ -128,8 +134,76 @@ export const switchyTemplate = `(function () {
 
   function setCachedConfig(data) {
     try {
+      if (data && data.pending) {
+        sessionStorage.removeItem(CACHE_KEY);
+        return;
+      }
       sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: data }));
     } catch (e) {}
+  }
+
+  function isPendingDismissed() {
+    try {
+      return sessionStorage.getItem(DISMISS_KEY) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setPendingDismissed(dismissed) {
+    try {
+      if (dismissed) {
+        sessionStorage.setItem(DISMISS_KEY, "1");
+      } else {
+        sessionStorage.removeItem(DISMISS_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function stopPendingLifecycle() {
+    if (_pendingTimer) {
+      clearInterval(_pendingTimer);
+      _pendingTimer = null;
+    }
+    _pendingChecks = 0;
+    if (_escListener) {
+      document.removeEventListener("keydown", _escListener);
+      _escListener = null;
+    }
+  }
+
+  function dismissPending() {
+    setPendingDismissed(true);
+    stopPendingLifecycle();
+    var existing = document.getElementById("switchy-overlay");
+    if (existing) {
+      fadeOutOverlay(existing);
+    } else {
+      removeEarlyLock();
+    }
+  }
+
+  function startPendingLifecycle() {
+    stopPendingLifecycle();
+    _escListener = function (e) {
+      if (e.key === "Escape" && currentMode === "pending") {
+        dismissPending();
+      }
+    };
+    document.addEventListener("keydown", _escListener);
+    _pendingTimer = setInterval(function () {
+      if (currentMode !== "pending") {
+        stopPendingLifecycle();
+        return;
+      }
+      if (document.visibilityState === "hidden") return;
+      _pendingChecks += 1;
+      if (_pendingChecks > _PENDING_MAX_CHECKS) {
+        stopPendingLifecycle();
+        return;
+      }
+      fetchDecision();
+    }, _PENDING_INTERVAL_MS);
   }
 
   function injectStyles() {
@@ -194,7 +268,7 @@ export const switchyTemplate = `(function () {
     document.head.appendChild(s);
   }
 
-  var ctx = { origin: origin };
+  var ctx = { origin: origin, dismissPending: dismissPending };
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -263,12 +337,25 @@ export const switchyTemplate = `(function () {
 
     if (data.pending) {
       currentMode = "pending";
+      if (isPendingDismissed()) {
+        if (existing) fadeOutOverlay(existing);
+        removeEarlyLock();
+        return;
+      }
       if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
       loadLayout(layoutName, function (layout) {
-        if (layout && layout.renderPending) showOverlay(layout.renderPending(ctx));
+        if (currentMode !== "pending" || isPendingDismissed()) return;
+        if (layout && layout.renderPending) {
+          showOverlay(layout.renderPending(ctx));
+          startPendingLifecycle();
+        }
       });
       return;
     }
+
+    // Project is no longer pending: clear any pending lifecycle / dismiss state
+    stopPendingLifecycle();
+    setPendingDismissed(false);
 
     if (data.mode === "live") {
       currentMode = "live";
@@ -372,7 +459,7 @@ export const switchyTemplate = `(function () {
     connectOptInSSE();
   }
 
-  // Pause opt-in SSE when hidden (zero background Fluid burn) and re-check once on return ONLY if session cache expired
+  // Pause opt-in SSE when hidden (zero background Fluid burn) and re-check once on return ONLY if session cache expired or pending
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") {
       if (evtSource) {
@@ -381,7 +468,13 @@ export const switchyTemplate = `(function () {
       }
       return;
     }
-    if (document.visibilityState === "visible" && !getCachedConfig()) {
+    if (document.visibilityState === "visible" && (currentMode === "pending" || !getCachedConfig())) {
+      fetchDecision();
+    }
+  });
+
+  window.addEventListener("focus", function () {
+    if (currentMode === "pending") {
       fetchDecision();
     }
   });
